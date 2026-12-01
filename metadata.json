@@ -1,0 +1,8 @@
+{
+  "name": "MotoKinematics 2D",
+  "description": "Interactive 2D Box2D motorcycle suspension, ragdoll & inverse kinematics rider physics workbench with Unity C# and Godot GDScript export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
