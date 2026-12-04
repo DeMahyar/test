@@ -67,11 +67,11 @@ if (fs.existsSync(appGradlePath)) {
   if (!gradle.includes('APP_VERSION_CODE')) {
     gradle = gradle.replace(
       /versionCode\s+\d+/,
-      'versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()'
+      'versionCode = Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")'
     );
     gradle = gradle.replace(
       /versionName\s+"[^"]+"/,
-      'versionName (System.getenv("APP_VERSION_NAME") ?: "1.0.0")'
+      'versionName = (System.getenv("APP_VERSION_NAME") ?: "1.0.0")'
     );
   }
 
