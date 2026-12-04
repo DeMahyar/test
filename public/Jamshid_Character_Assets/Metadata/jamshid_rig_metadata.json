@@ -1,0 +1,840 @@
+{
+  "character": "Jamshid",
+  "character_fa": "جمشید",
+  "style": "2D Side-View Cartoon Game Character (Hill Climb Racing Style)",
+  "orientation": "right_facing",
+  "master_rig_height_px": 1024,
+  "total_parts": 19,
+  "format": "PNG-32 (RGBA Transparent Background)",
+  "folder_structure": [
+    "Head/",
+    "Torso/",
+    "Arms/",
+    "Hands/",
+    "Legs/",
+    "Shoes/",
+    "Preview/",
+    "Metadata/"
+  ],
+  "joint_hierarchy": [
+    {
+      "joint": "neck_base",
+      "from": "torso_tshirt",
+      "to": "neck"
+    },
+    {
+      "joint": "head_pivot",
+      "from": "neck",
+      "to": "head_base"
+    },
+    {
+      "joint": "shoulder_left",
+      "from": "torso_jacket",
+      "to": "arm_left_upper"
+    },
+    {
+      "joint": "shoulder_right",
+      "from": "torso_jacket",
+      "to": "arm_right_upper"
+    },
+    {
+      "joint": "elbow_left",
+      "from": "arm_left_upper",
+      "to": "arm_left_forearm"
+    },
+    {
+      "joint": "elbow_right",
+      "from": "arm_right_upper",
+      "to": "arm_right_forearm"
+    },
+    {
+      "joint": "wrist_left",
+      "from": "arm_left_forearm",
+      "to": "hand_left"
+    },
+    {
+      "joint": "wrist_right",
+      "from": "arm_right_forearm",
+      "to": "hand_right"
+    },
+    {
+      "joint": "waist",
+      "from": "pelvis",
+      "to": "torso_tshirt"
+    },
+    {
+      "joint": "hip_left",
+      "from": "pelvis",
+      "to": "leg_left_thigh"
+    },
+    {
+      "joint": "hip_right",
+      "from": "pelvis",
+      "to": "leg_right_thigh"
+    },
+    {
+      "joint": "knee_left",
+      "from": "leg_left_thigh",
+      "to": "leg_left_shin"
+    },
+    {
+      "joint": "knee_right",
+      "from": "leg_right_thigh",
+      "to": "leg_right_shin"
+    },
+    {
+      "joint": "ankle_left",
+      "from": "leg_left_shin",
+      "to": "shoe_left"
+    },
+    {
+      "joint": "ankle_right",
+      "from": "leg_right_shin",
+      "to": "shoe_right"
+    }
+  ],
+  "parts": [
+    {
+      "id": "arm_left_upper",
+      "name": "Left Upper Arm",
+      "name_fa": "بازوی چپ",
+      "category": "Arms",
+      "file": "Arms/arm_left_upper.png",
+      "side": "left",
+      "dimensions": {
+        "width": 143,
+        "height": 227
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.16
+        },
+        "pixel": {
+          "x": 72,
+          "y": 36
+        }
+      },
+      "parent_part": "torso_jacket",
+      "connection_joint": "shoulder_left",
+      "child_joints": [
+        {
+          "name": "elbow_left",
+          "target_part": "arm_left_forearm",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.84
+          },
+          "pixel": {
+            "x": 72,
+            "y": 191
+          }
+        }
+      ],
+      "z_order": 1,
+      "overlap_notes": "Rounded shoulder cap nests behind jacket shoulder; rounded elbow cap overlaps forearm top."
+    },
+    {
+      "id": "arm_left_forearm",
+      "name": "Left Forearm",
+      "name_fa": "ساعد چپ",
+      "category": "Arms",
+      "file": "Arms/arm_left_forearm.png",
+      "side": "left",
+      "dimensions": {
+        "width": 157,
+        "height": 222
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.15
+        },
+        "pixel": {
+          "x": 79,
+          "y": 33
+        }
+      },
+      "parent_part": "arm_left_upper",
+      "connection_joint": "elbow_left",
+      "child_joints": [
+        {
+          "name": "wrist_left",
+          "target_part": "hand_left",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.87
+          },
+          "pixel": {
+            "x": 79,
+            "y": 193
+          }
+        }
+      ],
+      "z_order": 2,
+      "overlap_notes": "Rounded elbow overlap cap nests cleanly at elbow pivot; cuffed wrist receives hand wrist cap."
+    },
+    {
+      "id": "hand_left",
+      "name": "Left Hand",
+      "name_fa": "دست چپ",
+      "category": "Hands",
+      "file": "Hands/hand_left.png",
+      "side": "left",
+      "dimensions": {
+        "width": 182,
+        "height": 147
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.18,
+          "y": 0.5
+        },
+        "pixel": {
+          "x": 33,
+          "y": 74
+        }
+      },
+      "parent_part": "arm_left_forearm",
+      "connection_joint": "wrist_left",
+      "child_joints": [],
+      "z_order": 3,
+      "overlap_notes": "Rounded wrist overlap dome tucks inside left forearm cuff for gap-free wrist flexion."
+    },
+    {
+      "id": "leg_left_thigh",
+      "name": "Left Thigh",
+      "name_fa": "ران چپ",
+      "category": "Legs",
+      "file": "Legs/leg_left_thigh.png",
+      "side": "left",
+      "dimensions": {
+        "width": 132,
+        "height": 267
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.16
+        },
+        "pixel": {
+          "x": 66,
+          "y": 43
+        }
+      },
+      "parent_part": "pelvis",
+      "connection_joint": "hip_left",
+      "child_joints": [
+        {
+          "name": "knee_left",
+          "target_part": "leg_left_shin",
+          "normalized": {
+            "x": 0.52,
+            "y": 0.85
+          },
+          "pixel": {
+            "x": 69,
+            "y": 227
+          }
+        }
+      ],
+      "z_order": 4,
+      "overlap_notes": "Rounded hip cap rotates cleanly behind pelvis socket; rounded knee cap bridges knee bend."
+    },
+    {
+      "id": "leg_left_shin",
+      "name": "Left Shin",
+      "name_fa": "ساق پای چپ",
+      "category": "Legs",
+      "file": "Legs/leg_left_shin.png",
+      "side": "left",
+      "dimensions": {
+        "width": 156,
+        "height": 267
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.48,
+          "y": 0.14
+        },
+        "pixel": {
+          "x": 75,
+          "y": 37
+        }
+      },
+      "parent_part": "leg_left_thigh",
+      "connection_joint": "knee_left",
+      "child_joints": [
+        {
+          "name": "ankle_left",
+          "target_part": "shoe_left",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.86
+          },
+          "pixel": {
+            "x": 78,
+            "y": 230
+          }
+        }
+      ],
+      "z_order": 5,
+      "overlap_notes": "Upper knee cap overlaps behind left thigh; rolled denim cuff covers shoe ankle collar."
+    },
+    {
+      "id": "shoe_left",
+      "name": "Left Shoe",
+      "name_fa": "کفش چپ",
+      "category": "Shoes",
+      "file": "Shoes/shoe_left.png",
+      "side": "left",
+      "dimensions": {
+        "width": 231,
+        "height": 162
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.32,
+          "y": 0.28
+        },
+        "pixel": {
+          "x": 74,
+          "y": 45
+        }
+      },
+      "parent_part": "leg_left_shin",
+      "connection_joint": "ankle_left",
+      "child_joints": [],
+      "z_order": 6,
+      "overlap_notes": "Ankle collar extends upward into rolled denim cuff to prevent ankle gaps during suspension bounce."
+    },
+    {
+      "id": "pelvis",
+      "name": "Pelvis / Hips",
+      "name_fa": "لگن",
+      "category": "Legs",
+      "file": "Legs/pelvis.png",
+      "side": "center",
+      "dimensions": {
+        "width": 218,
+        "height": 242
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.35
+        },
+        "pixel": {
+          "x": 109,
+          "y": 85
+        }
+      },
+      "parent_part": null,
+      "connection_joint": "root_hip",
+      "child_joints": [
+        {
+          "name": "waist",
+          "target_part": "torso_tshirt",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.18
+          },
+          "pixel": {
+            "x": 109,
+            "y": 44
+          }
+        },
+        {
+          "name": "hip_left",
+          "target_part": "leg_left_thigh",
+          "normalized": {
+            "x": 0.62,
+            "y": 0.72
+          },
+          "pixel": {
+            "x": 135,
+            "y": 174
+          }
+        },
+        {
+          "name": "hip_right",
+          "target_part": "leg_right_thigh",
+          "normalized": {
+            "x": 0.38,
+            "y": 0.74
+          },
+          "pixel": {
+            "x": 83,
+            "y": 179
+          }
+        }
+      ],
+      "z_order": 7,
+      "overlap_notes": "Root skeletal anchor; upper waist extension tucks underneath jacket & t-shirt hem."
+    },
+    {
+      "id": "neck",
+      "name": "Neck",
+      "name_fa": "گردن",
+      "category": "Head",
+      "file": "Head/neck.png",
+      "side": "center",
+      "dimensions": {
+        "width": 112,
+        "height": 152
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.8
+        },
+        "pixel": {
+          "x": 56,
+          "y": 122
+        }
+      },
+      "parent_part": "torso_tshirt",
+      "connection_joint": "neck_base",
+      "child_joints": [
+        {
+          "name": "head_pivot",
+          "target_part": "head_base",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.22
+          },
+          "pixel": {
+            "x": 56,
+            "y": 33
+          }
+        }
+      ],
+      "z_order": 8,
+      "overlap_notes": "Extended top and bottom capsule ends sit behind head jaw and inside t-shirt/jacket collar."
+    },
+    {
+      "id": "torso_tshirt",
+      "name": "Torso T-Shirt & Gold Chain",
+      "name_fa": "تی‌شرت سفید و زنجیر گردن",
+      "category": "Torso",
+      "file": "Torso/torso_tshirt.png",
+      "side": "center",
+      "dimensions": {
+        "width": 276,
+        "height": 347
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.84
+        },
+        "pixel": {
+          "x": 138,
+          "y": 291
+        }
+      },
+      "parent_part": "pelvis",
+      "connection_joint": "waist",
+      "child_joints": [
+        {
+          "name": "neck_base",
+          "target_part": "neck",
+          "normalized": {
+            "x": 0.52,
+            "y": 0.14
+          },
+          "pixel": {
+            "x": 144,
+            "y": 49
+          }
+        },
+        {
+          "name": "torso_shell",
+          "target_part": "torso_jacket",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "pixel": {
+            "x": 138,
+            "y": 174
+          }
+        }
+      ],
+      "z_order": 9,
+      "overlap_notes": "Inner upper-body layer with gold chain; rounded lower waist hem overlaps pelvis smoothly."
+    },
+    {
+      "id": "torso_jacket",
+      "name": "Torso Leather Jacket",
+      "name_fa": "تنه همراه با کاپشن چرمی",
+      "category": "Torso",
+      "file": "Torso/torso_jacket.png",
+      "side": "center",
+      "dimensions": {
+        "width": 267,
+        "height": 372
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.84
+        },
+        "pixel": {
+          "x": 134,
+          "y": 312
+        }
+      },
+      "parent_part": "torso_tshirt",
+      "connection_joint": "torso_shell",
+      "child_joints": [
+        {
+          "name": "shoulder_left",
+          "target_part": "arm_left_upper",
+          "normalized": {
+            "x": 0.72,
+            "y": 0.28
+          },
+          "pixel": {
+            "x": 192,
+            "y": 104
+          }
+        },
+        {
+          "name": "shoulder_right",
+          "target_part": "arm_right_upper",
+          "normalized": {
+            "x": 0.26,
+            "y": 0.3
+          },
+          "pixel": {
+            "x": 69,
+            "y": 112
+          }
+        }
+      ],
+      "z_order": 10,
+      "overlap_notes": "Open biker jacket shell layered directly over torso_tshirt with clean shoulder sockets."
+    },
+    {
+      "id": "head_base",
+      "name": "Head Base",
+      "name_fa": "سر (پایه)",
+      "category": "Head",
+      "file": "Head/head_base.png",
+      "side": "center",
+      "dimensions": {
+        "width": 240,
+        "height": 292
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.44,
+          "y": 0.84
+        },
+        "pixel": {
+          "x": 106,
+          "y": 245
+        }
+      },
+      "parent_part": "neck",
+      "connection_joint": "head_pivot",
+      "child_joints": [
+        {
+          "name": "face_anchor",
+          "target_part": "face",
+          "normalized": {
+            "x": 0.62,
+            "y": 0.56
+          },
+          "pixel": {
+            "x": 149,
+            "y": 164
+          }
+        },
+        {
+          "name": "hair_anchor",
+          "target_part": "hair",
+          "normalized": {
+            "x": 0.42,
+            "y": 0.42
+          },
+          "pixel": {
+            "x": 101,
+            "y": 123
+          }
+        }
+      ],
+      "z_order": 11,
+      "overlap_notes": "Clean skin head silhouette with ear; chin overlaps top of neck cylinder cleanly."
+    },
+    {
+      "id": "face",
+      "name": "Face Features",
+      "name_fa": "صورت (ابرو، چشم، بینی، سبیل)",
+      "category": "Head",
+      "file": "Head/face.png",
+      "side": "center",
+      "dimensions": {
+        "width": 212,
+        "height": 232
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.5
+        },
+        "pixel": {
+          "x": 106,
+          "y": 116
+        }
+      },
+      "parent_part": "head_base",
+      "connection_joint": "face_anchor",
+      "child_joints": [],
+      "z_order": 12,
+      "overlap_notes": "Fully transparent facial feature layer enabling independent blinks/expression swaps over head_base."
+    },
+    {
+      "id": "hair",
+      "name": "Mullet Hair",
+      "name_fa": "موها (مدل پشت‌مو / Mullet)",
+      "category": "Head",
+      "file": "Head/hair.png",
+      "side": "center",
+      "dimensions": {
+        "width": 371,
+        "height": 372
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.56,
+          "y": 0.44
+        },
+        "pixel": {
+          "x": 208,
+          "y": 164
+        }
+      },
+      "parent_part": "head_base",
+      "connection_joint": "hair_anchor",
+      "child_joints": [],
+      "z_order": 13,
+      "overlap_notes": "Hollow face cutout aligns over head_base & face; back mullet locks support optional secondary physics."
+    },
+    {
+      "id": "leg_right_thigh",
+      "name": "Right Thigh",
+      "name_fa": "ران راست",
+      "category": "Legs",
+      "file": "Legs/leg_right_thigh.png",
+      "side": "right",
+      "dimensions": {
+        "width": 144,
+        "height": 267
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.16
+        },
+        "pixel": {
+          "x": 72,
+          "y": 43
+        }
+      },
+      "parent_part": "pelvis",
+      "connection_joint": "hip_right",
+      "child_joints": [
+        {
+          "name": "knee_right",
+          "target_part": "leg_right_shin",
+          "normalized": {
+            "x": 0.52,
+            "y": 0.85
+          },
+          "pixel": {
+            "x": 75,
+            "y": 227
+          }
+        }
+      ],
+      "z_order": 14,
+      "overlap_notes": "Near-side thigh with rounded upper hip cap & lower knee cap for 140° knee flexion."
+    },
+    {
+      "id": "shoe_right",
+      "name": "Right Shoe",
+      "name_fa": "کفش راست",
+      "category": "Shoes",
+      "file": "Shoes/shoe_right.png",
+      "side": "right",
+      "dimensions": {
+        "width": 231,
+        "height": 162
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.32,
+          "y": 0.28
+        },
+        "pixel": {
+          "x": 74,
+          "y": 45
+        }
+      },
+      "parent_part": "leg_right_shin",
+      "connection_joint": "ankle_right",
+      "child_joints": [],
+      "z_order": 15,
+      "overlap_notes": "Near-side white sneaker with black stripes; upper collar extends beneath rolled denim cuff."
+    },
+    {
+      "id": "leg_right_shin",
+      "name": "Right Shin",
+      "name_fa": "ساق پای راست",
+      "category": "Legs",
+      "file": "Legs/leg_right_shin.png",
+      "side": "right",
+      "dimensions": {
+        "width": 158,
+        "height": 267
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.48,
+          "y": 0.14
+        },
+        "pixel": {
+          "x": 76,
+          "y": 37
+        }
+      },
+      "parent_part": "leg_right_thigh",
+      "connection_joint": "knee_right",
+      "child_joints": [
+        {
+          "name": "ankle_right",
+          "target_part": "shoe_right",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.86
+          },
+          "pixel": {
+            "x": 79,
+            "y": 230
+          }
+        }
+      ],
+      "z_order": 16,
+      "overlap_notes": "Near-side shin layered over right shoe collar; rounded knee cap nests over thigh knee."
+    },
+    {
+      "id": "arm_right_upper",
+      "name": "Right Upper Arm",
+      "name_fa": "بازوی راست",
+      "category": "Arms",
+      "file": "Arms/arm_right_upper.png",
+      "side": "right",
+      "dimensions": {
+        "width": 151,
+        "height": 227
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.16
+        },
+        "pixel": {
+          "x": 76,
+          "y": 36
+        }
+      },
+      "parent_part": "torso_jacket",
+      "connection_joint": "shoulder_right",
+      "child_joints": [
+        {
+          "name": "elbow_right",
+          "target_part": "arm_right_forearm",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.84
+          },
+          "pixel": {
+            "x": 76,
+            "y": 191
+          }
+        }
+      ],
+      "z_order": 17,
+      "overlap_notes": "Near-side leather sleeve upper arm with rounded shoulder cap and rounded elbow cap."
+    },
+    {
+      "id": "hand_right",
+      "name": "Right Hand",
+      "name_fa": "دست راست",
+      "category": "Hands",
+      "file": "Hands/hand_right.png",
+      "side": "right",
+      "dimensions": {
+        "width": 182,
+        "height": 147
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.18,
+          "y": 0.5
+        },
+        "pixel": {
+          "x": 33,
+          "y": 74
+        }
+      },
+      "parent_part": "arm_right_forearm",
+      "connection_joint": "wrist_right",
+      "child_joints": [],
+      "z_order": 18,
+      "overlap_notes": "Near-side gripping fist with rounded wrist overlap dome tucked inside right forearm cuff."
+    },
+    {
+      "id": "arm_right_forearm",
+      "name": "Right Forearm",
+      "name_fa": "ساعد راست",
+      "category": "Arms",
+      "file": "Arms/arm_right_forearm.png",
+      "side": "right",
+      "dimensions": {
+        "width": 158,
+        "height": 222
+      },
+      "pivot": {
+        "normalized": {
+          "x": 0.5,
+          "y": 0.15
+        },
+        "pixel": {
+          "x": 79,
+          "y": 33
+        }
+      },
+      "parent_part": "arm_right_upper",
+      "connection_joint": "elbow_right",
+      "child_joints": [
+        {
+          "name": "wrist_right",
+          "target_part": "hand_right",
+          "normalized": {
+            "x": 0.5,
+            "y": 0.87
+          },
+          "pixel": {
+            "x": 79,
+            "y": 193
+          }
+        }
+      ],
+      "z_order": 19,
+      "overlap_notes": "Near-side forearm layered over wrist dome of hand_right; rounded elbow cap overlaps upper arm."
+    }
+  ]
+}

@@ -151,4 +151,78 @@ test('MotorcycleWorld handles drop test and Driver Down ragdoll cleanly', () => 
   }
   const snap = sim.getRenderSnapshot();
   assert.ok(snap.ragdollLimbs && Number.isFinite(snap.ragdollLimbs.forearm.end.x));
+  assert.ok(snap.detachedRider && snap.detachedRider.active, 'detached sprawled rider body activates on crash');
+});
+
+test('Mid-air Gas pitches nose UP (Backflip CCW) and Brake pitches nose DOWN (Frontflip CW)', () => {
+  const cfgLowBal = buildArcadePhysicsConfig(
+    { engine: 1, suspension: 1, tires: 1, balance: 1 },
+    'moon'
+  );
+  const cfgHighBal = buildArcadePhysicsConfig(
+    { engine: 1, suspension: 1, tires: 1, balance: 10 },
+    'moon'
+  );
+
+  // CoM must be centered slightly rearward/middle (not front-heavy)
+  assert.ok(cfgLowBal.comOffsetX < 0, `Expected rearward/middle CoM, got ${cfgLowBal.comOffsetX}`);
+
+  // 1. Mid-air Gas (throttle: 1, lean: -1) -> Positive CCW angle (front wheel UP -> Backflip)
+  const simGas = new MotorcycleWorld(cfgLowBal, 'moon');
+  simGas.reset(8.0);
+  for (let i = 0; i < 45; i++) {
+    simGas.step(1 / 60, { throttle: 1, brake: 0, lean: -1, pump: false });
+  }
+  const gasAngle = simGas.getRenderSnapshot().chassisAngle;
+  assert.ok(
+    gasAngle > 0.65,
+    `Pressing Gas mid-air must pitch front wheel UP (CCW +angle) for backflip, got ${gasAngle.toFixed(2)} rad`
+  );
+
+  // 2. Mid-air Brake (brake: 1, lean: +1) -> Negative CW angle (front wheel DOWN -> Frontflip)
+  const simBrake = new MotorcycleWorld(cfgLowBal, 'moon');
+  simBrake.reset(8.0);
+  for (let i = 0; i < 45; i++) {
+    simBrake.step(1 / 60, { throttle: 0, brake: 1, lean: 1, pump: false });
+  }
+  const brakeAngle = simBrake.getRenderSnapshot().chassisAngle;
+  assert.ok(
+    brakeAngle < -0.65,
+    `Pressing Brake mid-air must pitch front wheel DOWN (CW -angle) for frontflip, got ${brakeAngle.toFixed(2)} rad`
+  );
+
+  // 3. Higher Balance upgrade rotates faster in mid-air
+  const simHighBal = new MotorcycleWorld(cfgHighBal, 'moon');
+  simHighBal.reset(8.0);
+  for (let i = 0; i < 45; i++) {
+    simHighBal.step(1 / 60, { throttle: 1, brake: 0, lean: -1, pump: false });
+  }
+  const highBalAngle = simHighBal.getRenderSnapshot().chassisAngle;
+  assert.ok(
+    highBalAngle > gasAngle + 0.25,
+    `Higher Balance upgrade must produce faster mid-air flip (${highBalAngle.toFixed(2)} vs ${gasAngle.toFixed(2)} rad)`
+  );
+});
+
+test('Front wheel stays strictly locked to front fork during hard upside-down crashes', () => {
+  const cfg = buildArcadePhysicsConfig(
+    { engine: 3, suspension: 2, tires: 2, balance: 5 },
+    'countryside'
+  );
+  const sim = new MotorcycleWorld(cfg, 'countryside');
+  sim.reset(5.5);
+
+  // Spin inverted mid-air then slam into ground upside-down
+  for (let i = 0; i < 150; i++) {
+    sim.step(1 / 60, { throttle: 1, brake: 0, lean: -1, pump: false });
+    const snap = sim.getRenderSnapshot();
+    const axleGap = Math.hypot(
+      snap.frontWheelPos.x - snap.frontForkPos.x,
+      snap.frontWheelPos.y - snap.frontForkPos.y
+    );
+    assert.ok(
+      axleGap <= 0.025,
+      `Front wheel must never separate from front fork during crash (gap=${axleGap.toFixed(4)}m at step ${i})`
+    );
+  }
 });

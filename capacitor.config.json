@@ -1,0 +1,10 @@
+{
+  "appId": "com.hillmotoclimb.game",
+  "appName": "Hill Moto Climb",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#101726",
+    "allowMixedContent": false
+  }
+}

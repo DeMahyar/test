@@ -1,0 +1,175 @@
+{
+  "schema_version": "1.0.0",
+  "character": "Jamshid",
+  "target_engine": "React 19 + TypeScript + HTML5 2D Canvas + Planck.js (Box2D)",
+  "asset_naming_convention": {
+    "pattern_bilateral": "<category_folder>/<group>_<side>_<part>.png",
+    "pattern_midline": "<category_folder>/<part>.png",
+    "sides": ["left (far / behind motorcycle)", "right (near / in front of motorcycle)"],
+    "format": "PNG-32 RGBA transparent background, uniform thick black cartoon outlines"
+  },
+  "coordinate_bridge": {
+    "rig_space": {
+      "units": "pixels",
+      "x_axis": "right",
+      "y_axis": "down",
+      "positive_rotation": "clockwise",
+      "canonical_standing_height_px": 880
+    },
+    "game_world_space": {
+      "units": "meters",
+      "x_axis": "right",
+      "y_axis": "up",
+      "positive_rotation": "counter_clockwise",
+      "meters_per_rig_pixel": 0.00188,
+      "limb_length_meters": {
+        "upper_arm": 0.34,
+        "forearm": 0.32,
+        "thigh": 0.42,
+        "shin": 0.40
+      }
+    }
+  },
+  "two_pass_layering": {
+    "description": "Splits Jamshid into Back Pass (far arm & far leg behind motorcycle frame) and Front Pass (core, head, near leg & near arm in front of motorcycle frame) for authentic 2D side-scrolling straddling.",
+    "back_pass_slots": [
+      { "slotId": "arm_left_upper", "boneId": "left_shoulder", "zOrder": 1, "depthTint": 0.86 },
+      { "slotId": "hand_left", "boneId": "left_wrist", "zOrder": 2, "depthTint": 0.86 },
+      { "slotId": "arm_left_forearm", "boneId": "left_elbow", "zOrder": 3, "depthTint": 0.86 },
+      { "slotId": "leg_left_thigh", "boneId": "left_hip", "zOrder": 4, "depthTint": 0.88 },
+      { "slotId": "shoe_left", "boneId": "left_ankle", "zOrder": 5, "depthTint": 0.88 },
+      { "slotId": "leg_left_shin", "boneId": "left_knee", "zOrder": 6, "depthTint": 0.88 }
+    ],
+    "motorcycle_midground_pass": {
+      "zOrder": 10,
+      "includes": ["wheels", "drive_chain", "suspension_springs", "engine", "crimson_bodywork", "saddle", "footpeg", "handlebars"]
+    },
+    "front_pass_slots": [
+      { "slotId": "pelvis", "boneId": "pelvis", "zOrder": 11, "depthTint": 1.0 },
+      { "slotId": "neck", "boneId": "neck", "zOrder": 12, "depthTint": 1.0 },
+      { "slotId": "torso_tshirt", "boneId": "spine", "zOrder": 13, "depthTint": 1.0 },
+      { "slotId": "torso_jacket", "boneId": "spine", "zOrder": 14, "depthTint": 1.0 },
+      { "slotId": "head_base", "boneId": "head", "zOrder": 15, "depthTint": 1.0 },
+      { "slotId": "face", "boneId": "head", "zOrder": 16, "depthTint": 1.0 },
+      { "slotId": "hair", "boneId": "head", "zOrder": 17, "depthTint": 1.0 },
+      { "slotId": "leg_right_thigh", "boneId": "right_hip", "zOrder": 18, "depthTint": 1.0 },
+      { "slotId": "shoe_right", "boneId": "right_ankle", "zOrder": 19, "depthTint": 1.0 },
+      { "slotId": "leg_right_shin", "boneId": "right_knee", "zOrder": 20, "depthTint": 1.0 },
+      { "slotId": "arm_right_upper", "boneId": "right_shoulder", "zOrder": 21, "depthTint": 1.0 },
+      { "slotId": "hand_right", "boneId": "right_wrist", "zOrder": 22, "depthTint": 1.0 },
+      { "slotId": "arm_right_forearm", "boneId": "right_elbow", "zOrder": 23, "depthTint": 1.0 }
+    ]
+  },
+  "motorcycle_mount_sockets_chassis_local_m": {
+    "seat_mount": { "x": -0.29, "y": 0.18 },
+    "handlebar_grip_near": { "x": 0.35, "y": 0.44 },
+    "handlebar_grip_far": { "x": 0.41, "y": 0.48 },
+    "footpeg_near": { "x": -0.10, "y": -0.34 },
+    "footpeg_far": { "x": -0.02, "y": -0.30 },
+    "ik_bend_signs": {
+      "left_arm": -1,
+      "right_arm": -1,
+      "left_leg": 1,
+      "right_leg": 1
+    }
+  },
+  "motorcycle_riding_pose_deg": {
+    "root": 0,
+    "pelvis": 8,
+    "spine": 18,
+    "neck": -10,
+    "head": -14,
+    "left_shoulder": -38,
+    "left_elbow": -88,
+    "left_wrist": 20,
+    "right_shoulder": -64,
+    "right_elbow": -46,
+    "right_wrist": 22,
+    "left_hip": -72,
+    "left_knee": 96,
+    "left_ankle": -30,
+    "right_hip": -76,
+    "right_knee": 92,
+    "right_ankle": -24
+  },
+  "animation_states": [
+    {
+      "id": "idle",
+      "label": "Idle",
+      "trigger": "Grounded and horizontal speed < 1.2 m/s with no active throttle/brake",
+      "blendMs": 180,
+      "behavior": "Subtle 1.4 Hz breathing torso rise/fall, relaxed chin, slight engine-idle vibration on grips"
+    },
+    {
+      "id": "riding",
+      "label": "Motorcycle Riding",
+      "trigger": "Grounded and cruising forward",
+      "blendMs": 150,
+      "behavior": "Natural forward crouch (~20 deg), dual 2-bone IK locked to handlebars and footpegs, suspension-coupled bounce"
+    },
+    {
+      "id": "accelerating",
+      "label": "Accelerating",
+      "trigger": "Throttle active (gas pedal held)",
+      "blendMs": 120,
+      "behavior": "Torso pulls back against acceleration, elbows open slightly, chin lifts, weight shifts rear for wheelies"
+    },
+    {
+      "id": "braking",
+      "label": "Braking",
+      "trigger": "Brake active (brake pedal held)",
+      "blendMs": 120,
+      "behavior": "Torso leans forward over handlebars, elbows flex deeper to brace, ankles press into footpegs"
+    },
+    {
+      "id": "jumping",
+      "label": "Jumping",
+      "trigger": "Airborne with upward vertical velocity (vy > 0.6 m/s)",
+      "blendMs": 100,
+      "behavior": "Pelvis lifts slightly on seat slider, chest opens upward, elbows flare slightly, head tracks horizon"
+    },
+    {
+      "id": "falling",
+      "label": "Falling",
+      "trigger": "Airborne with downward vertical velocity (vy <= 0.6 m/s)",
+      "blendMs": 110,
+      "behavior": "Knees tuck tight, torso braces forward for touchdown, secondary head/mullet lag follows air trajectory"
+    },
+    {
+      "id": "landing",
+      "label": "Landing",
+      "trigger": "Touchdown impact transition from airborne to grounded",
+      "blendMs": 90,
+      "durationMs": 320,
+      "behavior": "Damped shock-absorption dip across pelvis, spine, elbows, and knees proportional to impact speed"
+    },
+    {
+      "id": "crashed",
+      "label": "Driver Down (Ragdoll)",
+      "trigger": "Head impact or inverted chassis crush",
+      "blendMs": 0,
+      "behavior": "Seamless handoff of all 19 PNG body parts from mounted IK to Planck.js physical ragdoll bodies"
+    }
+  ],
+  "assets": [
+    { "id": "arm_left_upper", "file": "Arms/arm_left_upper.png", "width": 143, "height": 227, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "left_shoulder", "renderPass": "back", "zOrder": 1, "overlapRadiusPx": 34 },
+    { "id": "hand_left", "file": "Hands/hand_left.png", "width": 182, "height": 147, "pivot": { "x": 0.22, "y": 0.50 }, "boneId": "left_wrist", "renderPass": "back", "zOrder": 2, "overlapRadiusPx": 22 },
+    { "id": "arm_left_forearm", "file": "Arms/arm_left_forearm.png", "width": 157, "height": 222, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "left_elbow", "renderPass": "back", "zOrder": 3, "overlapRadiusPx": 32 },
+    { "id": "leg_left_thigh", "file": "Legs/leg_left_thigh.png", "width": 132, "height": 267, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "left_hip", "renderPass": "back", "zOrder": 4, "overlapRadiusPx": 36 },
+    { "id": "shoe_left", "file": "Shoes/shoe_left.png", "width": 231, "height": 162, "pivot": { "x": 0.34, "y": 0.26 }, "boneId": "left_ankle", "renderPass": "back", "zOrder": 5, "overlapRadiusPx": 28 },
+    { "id": "leg_left_shin", "file": "Legs/leg_left_shin.png", "width": 156, "height": 267, "pivot": { "x": 0.48, "y": 0.14 }, "boneId": "left_knee", "renderPass": "back", "zOrder": 6, "overlapRadiusPx": 34 },
+    { "id": "pelvis", "file": "Legs/pelvis.png", "width": 218, "height": 242, "pivot": { "x": 0.50, "y": 0.36 }, "boneId": "pelvis", "renderPass": "front", "zOrder": 11, "overlapRadiusPx": 42 },
+    { "id": "neck", "file": "Head/neck.png", "width": 112, "height": 152, "pivot": { "x": 0.50, "y": 0.80 }, "boneId": "neck", "renderPass": "front", "zOrder": 12, "overlapRadiusPx": 24 },
+    { "id": "torso_tshirt", "file": "Torso/torso_tshirt.png", "width": 276, "height": 347, "pivot": { "x": 0.50, "y": 0.86 }, "boneId": "spine", "renderPass": "front", "zOrder": 13, "overlapRadiusPx": 36 },
+    { "id": "torso_jacket", "file": "Torso/torso_jacket.png", "width": 267, "height": 372, "pivot": { "x": 0.50, "y": 0.86 }, "boneId": "spine", "renderPass": "front", "zOrder": 14, "overlapRadiusPx": 40 },
+    { "id": "head_base", "file": "Head/head_base.png", "width": 240, "height": 292, "pivot": { "x": 0.44, "y": 0.86 }, "boneId": "head", "renderPass": "front", "zOrder": 15, "overlapRadiusPx": 28 },
+    { "id": "face", "file": "Head/face.png", "width": 212, "height": 232, "pivot": { "x": 0.50, "y": 0.50 }, "boneId": "head", "renderPass": "front", "zOrder": 16, "overlapRadiusPx": 16 },
+    { "id": "hair", "file": "Head/hair.png", "width": 371, "height": 372, "pivot": { "x": 0.56, "y": 0.48 }, "boneId": "head", "renderPass": "front", "zOrder": 17, "overlapRadiusPx": 24 },
+    { "id": "leg_right_thigh", "file": "Legs/leg_right_thigh.png", "width": 144, "height": 267, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "right_hip", "renderPass": "front", "zOrder": 18, "overlapRadiusPx": 36 },
+    { "id": "shoe_right", "file": "Shoes/shoe_right.png", "width": 231, "height": 162, "pivot": { "x": 0.34, "y": 0.26 }, "boneId": "right_ankle", "renderPass": "front", "zOrder": 19, "overlapRadiusPx": 28 },
+    { "id": "leg_right_shin", "file": "Legs/leg_right_shin.png", "width": 158, "height": 267, "pivot": { "x": 0.48, "y": 0.14 }, "boneId": "right_knee", "renderPass": "front", "zOrder": 20, "overlapRadiusPx": 34 },
+    { "id": "arm_right_upper", "file": "Arms/arm_right_upper.png", "width": 151, "height": 227, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "right_shoulder", "renderPass": "front", "zOrder": 21, "overlapRadiusPx": 34 },
+    { "id": "hand_right", "file": "Hands/hand_right.png", "width": 182, "height": 147, "pivot": { "x": 0.22, "y": 0.50 }, "boneId": "right_wrist", "renderPass": "front", "zOrder": 22, "overlapRadiusPx": 22 },
+    { "id": "arm_right_forearm", "file": "Arms/arm_right_forearm.png", "width": 158, "height": 222, "pivot": { "x": 0.50, "y": 0.16 }, "boneId": "right_elbow", "renderPass": "front", "zOrder": 23, "overlapRadiusPx": 32 }
+  ]
+}

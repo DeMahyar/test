@@ -1,5 +1,6 @@
 import { STAGES, type StageId } from './stages';
 import type { TrackId, Vec2Point } from './types';
+import { formatPersianNumber } from '../utils/persian';
 
 export interface CollectibleItem {
   id: number;
@@ -183,7 +184,7 @@ export class EndlessTerrainStream {
         y: evaluateArcadeTerrainY(this.stageId, sx),
         kind: 'signpost',
         scale: 1,
-        label: `${sx}m`,
+        label: `${formatPersianNumber(sx)} متر`,
       });
       this.nextSignpostX += 100;
     }

@@ -17,6 +17,23 @@ import type {
   TrackId,
   Vec2Point,
 } from './types';
+import {
+  createDetachedRiderBody,
+  stepDetachedRiderBody,
+  stepRiderVisualLeanRad,
+  type DetachedRiderBody,
+} from './riderMotion';
+import {
+  BIKE_BLUEPRINT_GEOM,
+  RIDER_BLUEPRINT_GEOM,
+  computeCalibratedRiderHipLocal,
+} from '../assets/customSpriteProcessor';
+import { formatPersianNumber } from '../utils/persian';
+
+const CALIBRATED_SEAT_HIP = computeCalibratedRiderHipLocal(
+  BIKE_BLUEPRINT_GEOM,
+  RIDER_BLUEPRINT_GEOM
+);
 
 const BIKE_GROUP_INDEX = -1;
 const WHEEL_RADIUS = 0.36;
@@ -80,6 +97,10 @@ export interface RenderSnapshot {
   armIK: TwoBoneIKResult;
   legIK: TwoBoneIKResult;
   crashed: boolean;
+  /** Smooth visual lean angle (Canvas Y-down radians) strictly around Jamshid's seat/hip pivot. */
+  riderVisualLeanRad: number;
+  /** Independent 2D ragdoll-like tumble body spawned on crash / head-hit separation. */
+  detachedRider: DetachedRiderBody | null;
   ragdollLimbs?: {
     upperArm: RagdollLimbTransform;
     forearm: RagdollLimbTransform;
@@ -188,6 +209,9 @@ export class MotorcycleWorld {
   private prevVelY = 0;
   private smoothRpm = 0.12;
   private lastThrottleActive = false;
+  private riderVisualLeanRad = 0;
+  private prevForwardVelX = 0;
+  private detachedRider: DetachedRiderBody | null = null;
 
   private spawnX = 0;
   private chainPhase = 0;
@@ -396,6 +420,9 @@ export class MotorcycleWorld {
     this.prevVelY = 0;
     this.smoothRpm = 0.12;
     this.lastThrottleActive = false;
+    this.riderVisualLeanRad = 0;
+    this.prevForwardVelX = 0;
+    this.detachedRider = null;
     this.chainPhase = 0;
     this.simTime = 0;
     this.eventQueue = [];
@@ -456,14 +483,14 @@ export class MotorcycleWorld {
       filterGroupIndex: BIKE_GROUP_INDEX,
       userData: { tag: 'frontFork' },
     });
-    this.setBodyMass(this.frontFork, 7.5, planck.Vec2(0, 0), 0.35);
+    this.setBodyMass(this.frontFork, 11.0, planck.Vec2(0, 0), 0.65);
 
     this.frontSliderJoint = this.world.createJoint(
       new planck.PrismaticJoint(
         {
           enableLimit: true,
-          lowerTranslation: -0.02,
-          upperTranslation: this.config.frontForkTravel,
+          lowerTranslation: -0.01,
+          upperTranslation: Math.min(0.28, this.config.frontForkTravel * 0.90),
           collideConnected: false,
         },
         this.chassis,
@@ -478,8 +505,8 @@ export class MotorcycleWorld {
       new planck.DistanceJoint(
         {
           length: this.frontSpringRestLen,
-          frequencyHz: this.config.frontForkFreq * 1.15,
-          dampingRatio: this.config.frontForkDamping,
+          frequencyHz: this.config.frontForkFreq * 1.22,
+          dampingRatio: Math.min(0.95, this.config.frontForkDamping + 0.08),
           collideConnected: false,
         },
         this.chassis,
@@ -504,7 +531,7 @@ export class MotorcycleWorld {
       filterGroupIndex: BIKE_GROUP_INDEX,
       userData: { tag: 'frontWheel' },
     });
-    this.setBodyMass(this.frontWheel, 9.0, planck.Vec2(0, 0), 9.0 * WHEEL_RADIUS * WHEEL_RADIUS * 0.65);
+    this.setBodyMass(this.frontWheel, 10.5, planck.Vec2(0, 0), 10.5 * WHEEL_RADIUS * WHEEL_RADIUS * 0.65);
 
     this.frontAxleJoint = this.world.createJoint(
       new planck.RevoluteJoint(
@@ -792,8 +819,24 @@ export class MotorcycleWorld {
       type: 'driverDown',
       x: headPos.x,
       y: headPos.y,
-      label: 'DRIVER DOWN',
+      label: 'کله کردی!',
     });
+
+    // Spawn detached 2D crash body cleanly above road at Jamshid's body world position
+    const seatHipWorld = this.chassis.getWorldPoint(
+      planck.Vec2(CALIBRATED_SEAT_HIP.hipLocalX, CALIBRATED_SEAT_HIP.hipLocalY)
+    );
+    const bikeVel = this.chassis.getLinearVelocity();
+    const groundYAtSpawn = evaluateArcadeTerrainY(this.stageId, seatHipWorld.x);
+    this.detachedRider = createDetachedRiderBody(
+      seatHipWorld.x,
+      seatHipWorld.y,
+      bikeVel.x,
+      bikeVel.y,
+      this.chassis.getAngle() - this.riderVisualLeanRad,
+      this.chassis.getAngularVelocity(),
+      groundYAtSpawn
+    );
 
     if (this.seatSliderJoint) {
       this.world.destroyJoint(this.seatSliderJoint);
@@ -925,15 +968,18 @@ export class MotorcycleWorld {
     const effectiveBrake = activeRun ? input.brake : 0;
     this.lastThrottleActive = effectiveThrottle > 0.05;
 
-    // Arcade dual-action pitch: Gas leans back/nose-up (-1), Brake leans forward/nose-down (+1)
+    // Arcade dual-action pitch: Gas -> nose UP / Backflip (-1), Brake -> nose DOWN / Frontflip (+1)
     let effectiveLean = input.lean;
     if (Math.abs(effectiveLean) < 0.01 && activeRun) {
       if (effectiveThrottle > 0.05 && effectiveBrake < 0.05) {
-        effectiveLean = -0.78 * effectiveThrottle; // Classic Hill Climb Gas -> nose up / backflip
+        effectiveLean = -1.0 * effectiveThrottle; // Gas -> nose up / backflip (CCW on screen)
       } else if (effectiveBrake > 0.05 && effectiveThrottle < 0.05) {
-        effectiveLean = 0.85 * effectiveBrake; // Classic Hill Climb Brake -> nose down / frontflip
+        effectiveLean = 1.0 * effectiveBrake; // Brake -> nose down / frontflip (CW on screen)
       }
     }
+
+    // Keep chassis angular damping low in mid-air so 360° flips complete smoothly without sluggishness
+    this.chassis.setAngularDamping(anyGrounded ? 0.36 : 0.08);
 
     // 2. Drivetrain & Arcade Torque
     if (activeRun) {
@@ -991,18 +1037,18 @@ export class MotorcycleWorld {
         this.seatSpringJoint.setLength(input.pump ? 0.05 : 0.14);
       }
 
-      // Weight-shift & mid-air flip pitch control torque
+      // Weight-shift & mid-air flip pitch control torque (Planck Y-up: +torque = CCW on screen = Backflip)
       if (Math.abs(effectiveLean) > 0.01) {
-        // Stronger airborne control so Hill Climb Racing frontflips/backflips feel snappy and fun
-        const mult = anyGrounded ? 0.85 : 1.48;
+        const mult = anyGrounded ? 0.85 : effectiveLean < 0 ? 1.95 : 1.85;
         this.chassis.applyTorque(-effectiveLean * this.config.leanTorque * mult, true);
 
         const omega = this.chassis.getAngularVelocity();
-        if (!anyGrounded && Math.abs(omega) > 6.6) {
-          this.chassis.setAngularVelocity(Math.sign(omega) * 6.6);
+        if (!anyGrounded && Math.abs(omega) > 8.4) {
+          this.chassis.setAngularVelocity(Math.sign(omega) * 8.4);
         }
       } else if (!anyGrounded) {
-        this.chassis.applyTorque(-this.chassis.getAngularVelocity() * 12, true);
+        // Gentle mid-air rotational stability without killing flip momentum
+        this.chassis.applyTorque(-this.chassis.getAngularVelocity() * 3.5, true);
       }
 
       if (input.pump && anyGrounded) {
@@ -1017,9 +1063,32 @@ export class MotorcycleWorld {
       this.lastRearTorqueNm = 0;
     }
 
-    // 4. Step Box2D World
+    // 4. Step Box2D World with high solver iterations so front fork & wheel joints never separate
     const prevVy = this.chassis.getLinearVelocity().y;
-    this.world.step(safeDt, 12, 8);
+    this.world.step(safeDt, 16, 12);
+    this.enforceFrontWheelConstraint();
+
+    // 4B. Update Jamshid's seat-pivot inertia lean (while mounted) or detached 2D tumble physics (when crashed)
+    const curVelX = this.chassis.getLinearVelocity().x;
+    const forwardAccel = (curVelX - this.prevForwardVelX) / safeDt;
+    this.prevForwardVelX = curVelX;
+    if (!this.crashed) {
+      this.riderVisualLeanRad = stepRiderVisualLeanRad({
+        throttle: effectiveThrottle,
+        brake: effectiveBrake,
+        grounded: anyGrounded,
+        forwardAccelMps2: forwardAccel,
+        currentLeanRad: this.riderVisualLeanRad,
+        dt: safeDt,
+      });
+    } else if (this.detachedRider?.active) {
+      stepDetachedRiderBody(
+        this.detachedRider,
+        safeDt,
+        this.config.gravity,
+        (wx) => evaluateArcadeTerrainY(this.stageId, wx)
+      );
+    }
 
     // 5. Stream endless terrain ahead of motorcycle
     this.ensureEndlessTerrainAhead();
@@ -1061,7 +1130,7 @@ export class MotorcycleWorld {
           type: 'stunt',
           x: chassisPos.x,
           y: chassisPos.y + 1.1,
-          label: `AIR TIME +${airBonus}`,
+          label: `پرواز بلند! +${formatPersianNumber(airBonus)}`,
           value: airBonus,
         });
       }
@@ -1085,7 +1154,9 @@ export class MotorcycleWorld {
           type: 'stunt',
           x: chassisPos.x,
           y: chassisPos.y + 1.25,
-          label: isBackflip ? `BACKFLIP +${bonus}` : `FLIP +${bonus}`,
+          label: isBackflip
+            ? `پشتک! +${formatPersianNumber(bonus)}`
+            : `وارو! +${formatPersianNumber(bonus)}`,
           value: bonus,
         });
       }
@@ -1103,7 +1174,7 @@ export class MotorcycleWorld {
           type: 'stunt',
           x: chassisPos.x,
           y: chassisPos.y + 1.15,
-          label: `WHEELIE +${bonus}`,
+          label: `تک‌چرخ! +${formatPersianNumber(bonus)}`,
           value: bonus,
         });
       }
@@ -1136,6 +1207,40 @@ export class MotorcycleWorld {
     this.updateIKSolutions();
   }
 
+  /**
+   * Prevents Box2D constraint slop from ever letting the front fork or front wheel
+   * separate/float away from the telescopic stanchion during violent upside-down crashes.
+   */
+  private enforceFrontWheelConstraint(): void {
+    const restWorld = this.chassis.getWorldPoint(this.frontAxleRestLocal);
+    const axisWorld = this.chassis.getWorldVector(this.forkAxisLocal);
+    const forkPos = this.frontFork.getPosition();
+
+    const dx = forkPos.x - restWorld.x;
+    const dy = forkPos.y - restWorld.y;
+    const along = dx * axisWorld.x + dy * axisWorld.y;
+    const maxTravel = Math.min(0.28, this.config.frontForkTravel * 0.92);
+    const clampedAlong = Math.max(-0.015, Math.min(maxTravel, along));
+
+    const targetForkX = restWorld.x + axisWorld.x * clampedAlong;
+    const targetForkY = restWorld.y + axisWorld.y * clampedAlong;
+    const forkDrift = Math.hypot(forkPos.x - targetForkX, forkPos.y - targetForkY);
+
+    if (forkDrift > 0.008) {
+      this.frontFork.setTransform(planck.Vec2(targetForkX, targetForkY), this.chassis.getAngle());
+    }
+
+    const clampedForkPos = this.frontFork.getPosition();
+    const wheelPos = this.frontWheel.getPosition();
+    const axleDrift = Math.hypot(wheelPos.x - clampedForkPos.x, wheelPos.y - clampedForkPos.y);
+    if (axleDrift > 0.01) {
+      this.frontWheel.setTransform(
+        planck.Vec2(clampedForkPos.x, clampedForkPos.y),
+        this.frontWheel.getAngle()
+      );
+    }
+  }
+
   private checkCollectibles(): void {
     const cPos = this.chassis.getPosition();
     const fPos = this.frontWheel.getPosition();
@@ -1166,7 +1271,7 @@ export class MotorcycleWorld {
             type: 'fuel',
             x: item.x,
             y: item.y,
-            label: 'FUEL FULL!',
+            label: 'بنزین پر شد!',
             value: 100,
           });
         } else {
@@ -1175,7 +1280,7 @@ export class MotorcycleWorld {
             type: 'coin',
             x: item.x,
             y: item.y,
-            label: `+${item.value}`,
+            label: `+${formatPersianNumber(item.value)}`,
             value: item.value,
           });
         }
@@ -1490,6 +1595,8 @@ export class MotorcycleWorld {
       armIK: this.currentArmIK,
       legIK: this.currentLegIK,
       crashed: this.crashed,
+      riderVisualLeanRad: this.riderVisualLeanRad,
+      detachedRider: this.detachedRider ? { ...this.detachedRider } : null,
       ragdollLimbs,
 
       combinedComWorld,

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jamshid 2D Skeletal Rig — Standalone Preview</title>
+    <style>
+      body { margin: 0; background: #0d121a; color: #f1f5f9; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+      header { padding: 12px 20px; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; }
+      main { flex: 1; display: flex; overflow: hidden; }
+      canvas { flex: 1; width: 100%; height: 100%; display: block; }
+      aside { width: 280px; border-right: 1px solid #1e293b; padding: 16px; overflow-y: auto; background: #111722; }
+      button { width: 100%; text-align: right; padding: 8px 10px; margin-bottom: 6px; border: 1px solid #263244; background: #162030; color: #e2e8f0; border-radius: 6px; cursor: pointer; }
+      button.active { border-color: #f59e0b; color: #fbbf24; background: rgba(245,158,11,0.12); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Jamshid 2D Skeletal Rig — Standalone Preview</strong>
+      <span>Uses Jamshid_Rig/Skeleton &amp; Jamshid_Rig/Rig_Config + Stage-1 PNGs</span>
+    </header>
+    <main>
+      <aside id="poses"></aside>
+      <canvas id="stage"></canvas>
+    </main>
+    <script type="module">
+      const [skel, cfg] = await Promise.all([
+        fetch('../Skeleton/jamshid_skeleton.json').then(r => r.json()),
+        fetch('../Rig_Config/jamshid_rig_config.json').then(r => r.json())
+      ]);
+      const images = new Map();
+      await Promise.all(cfg.attachments.map(att => new Promise(resolve => {
+        const img = new Image();
+        img.onload = () => { images.set(att.slotId, img); resolve(); };
+        img.onerror = resolve;
+        img.src = `../../Jamshid_Character_Assets/${att.assetFile}`;
+      })));
+
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d');
+      let currentPose = cfg.validation_poses[0];
+
+      const posesEl = document.getElementById('poses');
+      cfg.validation_poses.forEach(p => {
+        const btn = document.createElement('button');
+        btn.textContent = `${p.index}. ${p.name_fa}`;
+        btn.onclick = () => { currentPose = p; render(); updateActive(); };
+        btn.dataset.id = p.id;
+        posesEl.appendChild(btn);
+      });
+      function updateActive() {
+        posesEl.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.id === currentPose.id));
+      }
+
+      const rot = (v, deg) => {
+        const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+        return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+      };
+
+      function solveFK(pose) {
+        const map = new Map(skel.bones.map(b => [b.id, b]));
+        const out = new Map();
+        const get = (id) => {
+          if (out.has(id)) return out.get(id);
+          const b = map.get(id);
+          const a = pose.angles[id] || 0;
+          if (!b.parent) {
+            const wp = { x: b.restLocalPos.x + pose.rootOffset.x, y: b.restLocalPos.y + pose.rootOffset.y };
+            const res = { wp, wa: b.restLocalAngle + a, b };
+            out.set(id, res); return res;
+          }
+          const p = get(b.parent);
+          const off = rot(b.restLocalPos, p.wa);
+          const wp = { x: p.wp.x + off.x, y: p.wp.y + off.y };
+          const res = { wp, wa: p.wa + b.restLocalAngle + a, b };
+          out.set(id, res); return res;
+        };
+        skel.bones.forEach(b => get(b.id));
+        return out;
+      }
+
+      function render() {
+        canvas.width = canvas.clientWidth;
+        canvas.height = canvas.clientHeight;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const bones = solveFK(currentPose);
+        const scale = Math.min(canvas.width / 700, canvas.height / 1100);
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height * 0.88);
+        ctx.scale(scale, scale);
+
+        const sorted = [...cfg.attachments].sort((a, b) => a.zOrder - b.zOrder);
+        for (const att of sorted) {
+          const img = images.get(att.slotId);
+          const bone = bones.get(att.boneId);
+          if (!img || !bone) continue;
+          const off = rot(att.localOffset, bone.wa);
+          ctx.save();
+          ctx.translate(bone.wp.x + off.x, bone.wp.y + off.y);
+          ctx.rotate((bone.wa + att.localRotation) * Math.PI / 180);
+          ctx.scale(att.scaleX, att.scaleY);
+          ctx.drawImage(img, -img.width * att.pivot.x, -img.height * att.pivot.y);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+      window.addEventListener('resize', render);
+      updateActive();
+      render();
+    </script>
+  </body>
+</html>

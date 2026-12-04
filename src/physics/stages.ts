@@ -1,4 +1,5 @@
 import { DEFAULT_PHYSICS_CONFIG, type PhysicsConfig } from './types';
+import { formatPersianDecimal, formatPersianNumber } from '../utils/persian';
 
 export type StageId = 'countryside' | 'desert' | 'moon';
 
@@ -36,50 +37,50 @@ export interface StageDefinition {
 export const STAGES: Record<StageId, StageDefinition> = {
   countryside: {
     id: 'countryside',
-    name: 'Countryside',
-    tagline: 'Rolling green hills, balanced grip, classic climbs',
+    name: 'جاده چالوس',
+    tagline: 'تپه‌های سرسبز و پیچ‌درپیچ، چسبندگی متعادل برای اوج‌گیری',
     gravity: 9.81,
     gripMultiplier: 1.0,
     hillScale: 1.0,
     roughnessScale: 1.0,
     fuelBaseSpacingM: 145,
-    skyTop: '#56C4FA',
-    skyBottom: '#B5ECFF',
-    farHillColor: '#76B9D0',
-    midHillColor: '#67A857',
-    surfaceColor: '#76C926',
-    surfaceHighlight: '#A4F042',
-    surfaceOutline: '#223314',
-    soilColor: '#705134',
-    soilPebbleColor: '#5B4028',
+    skyTop: '#4AB8F5',
+    skyBottom: '#C8F0FF',
+    farHillColor: '#6EAEC7',
+    midHillColor: '#5B9D4E',
+    surfaceColor: '#65B928',
+    surfaceHighlight: '#9CE94A',
+    surfaceOutline: '#1F3014',
+    soilColor: '#6B4C30',
+    soilPebbleColor: '#543A22',
     dustColor: '#B58B5B',
     isSpace: false,
   },
   desert: {
     id: 'desert',
-    name: 'Desert',
-    tagline: 'Steep sandstone dunes, loose sand, big blind drops',
+    name: 'کویر مرکزی',
+    tagline: 'تپه‌های شنی شیب‌دار، شن‌های نرم و پرش‌های هیجان‌انگیز',
     gravity: 9.81,
     gripMultiplier: 0.84,
     hillScale: 1.24,
     roughnessScale: 1.15,
     fuelBaseSpacingM: 155,
-    skyTop: '#F59E42',
+    skyTop: '#F0943B',
     skyBottom: '#FDE8B4',
-    farHillColor: '#D98E4E',
-    midHillColor: '#C97B3A',
-    surfaceColor: '#EBB04B',
+    farHillColor: '#D48447',
+    midHillColor: '#BF7034',
+    surfaceColor: '#E5A645',
     surfaceHighlight: '#FAD37A',
-    surfaceOutline: '#5C3814',
-    soilColor: '#A1652D',
-    soilPebbleColor: '#865020',
+    surfaceOutline: '#543212',
+    soilColor: '#985E29',
+    soilPebbleColor: '#7B481B',
     dustColor: '#E5BE7D',
     isSpace: false,
   },
   moon: {
     id: 'moon',
-    name: 'Moon',
-    tagline: 'Low lunar gravity — huge airtime and multi-flips',
+    name: 'مسیر ماه',
+    tagline: 'جاذبه بسیار کم، پروازهای بلند و پشتک‌های پیاپی',
     gravity: 2.35, // Tuned lunar arcade gravity (floaty & flip-friendly without infinite orbit)
     gripMultiplier: 0.78,
     hillScale: 1.38,
@@ -117,27 +118,27 @@ export interface UpgradeMeta {
 export const UPGRADE_LIST: UpgradeMeta[] = [
   {
     key: 'engine',
-    label: 'Engine',
-    shortDesc: 'Boosts drive torque & top RPM for steep climbs',
-    statLabel: (lvl) => `${Math.round(320 + (lvl - 1) * 34)} N·m`,
+    label: 'قدرت موتور',
+    shortDesc: 'افزایش گشتاور و شتاب برای فتح سربالایی‌های تند',
+    statLabel: (lvl) => `${formatPersianNumber(Math.round(320 + (lvl - 1) * 34))} نیوتن‌متر`,
   },
   {
     key: 'suspension',
-    label: 'Suspension',
-    shortDesc: 'Improves damping & absorbs harsh landings',
-    statLabel: (lvl) => `ζ ${(0.48 + (lvl - 1) * 0.04).toFixed(2)}`,
+    label: 'کمک‌فنر',
+    shortDesc: 'جذب ضربه بهتر و فرود نرم‌تر پس از پرش‌ها',
+    statLabel: (lvl) => `نرمی ${formatPersianDecimal(0.48 + (lvl - 1) * 0.04, 2)}`,
   },
   {
     key: 'tires',
-    label: 'Tires',
-    shortDesc: 'Increases knobby tread grip on loose slopes',
-    statLabel: (lvl) => `μ ${(1.55 + (lvl - 1) * 0.14).toFixed(2)}`,
+    label: 'لاستیک و چسبندگی',
+    shortDesc: 'افزایش اصطکاک آج لاستیک روی خاک، شن و شیب‌ها',
+    statLabel: (lvl) => `اصطکاک ${formatPersianDecimal(1.55 + (lvl - 1) * 0.14, 2)}`,
   },
   {
     key: 'balance',
-    label: 'Balance',
-    shortDesc: 'Crisper mid-air pitch flips & wheelie control',
-    statLabel: (lvl) => `${Math.round(165 + (lvl - 1) * 20)} N·m`,
+    label: 'تعادل و شاسی',
+    shortDesc: 'کنترل دقیق‌تر تعادل موتور در هوا و چرخش سریع‌تر برای پشتک',
+    statLabel: (lvl) => `تعادل ${formatPersianNumber(Math.round(185 + (lvl - 1) * 26))}`,
   },
 ];
 
@@ -168,7 +169,8 @@ export function buildArcadePhysicsConfig(
   return {
     ...DEFAULT_PHYSICS_CONFIG,
     chassisMass: 74,
-    comOffsetX: 0.03 + bal * 0.004,
+    // Center CoM slightly toward the rear/middle (never front-heavy) so jumps don't nose-dive
+    comOffsetX: -0.055 - bal * 0.002,
     comOffsetY: -0.11 - bal * 0.006,
     gravity: stage.gravity,
 
@@ -189,7 +191,8 @@ export function buildArcadePhysicsConfig(
     riderTotalMass: 68,
     seatSpringFreq: (3.8 + sus * 0.12) * gravSpringFactor,
     seatSpringDamping: Math.min(0.88, 0.52 + sus * 0.032),
-    leanTorque: 165 + bal * 20,
+    // Connect Balance upgrade directly to mid-air pitch torque strength for smooth 360° flips
+    leanTorque: 185 + bal * 26,
     maxLeanDeg: 34,
     ...baseOverride,
   };

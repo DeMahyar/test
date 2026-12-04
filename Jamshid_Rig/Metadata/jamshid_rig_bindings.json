@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "character": "Jamshid",
+  "stage": "Stage 2 — 2D Skeletal Rigging",
+  "source_assets_directory": "Jamshid_Character_Assets/",
+  "stage1_integrity_audit": {
+    "status": "passed_with_rig_calibration",
+    "stage1_files_modified": false,
+    "total_pngs_verified": 19,
+    "alpha_transparency_verified": true,
+    "uniform_outline_verified": true,
+    "notes": [
+      "All 19 independent Stage-1 transparent PNG-32 parts are present and verified unmodified.",
+      "Every PNG contains 4 RGBA channels with 100% transparent background corners and 16px safety padding.",
+      "Calibration note 1: torso_tshirt.png includes short sleeves wider than the open sleeveless torso_jacket.png; solved cleanly inside Rig_Config via calibrated scaleX (0.64) and localOffset (+14, +6) without altering any Stage-1 PNG.",
+      "Calibration note 2: face.png, hand_left.png, hand_right.png, and neck.png scale factors are calibrated inside Rig_Config so assembled character proportions match the original Jamshid reference sheet."
+    ]
+  },
+  "technology_selection": {
+    "detected_project_stack": "React 19 + TypeScript + Vite + HTML5 2D Canvas + Planck.js (Box2D)",
+    "chosen_rig_architecture": "Modular JSON 2D Skeleton/Rig Schema + Deterministic TypeScript Forward-Kinematics (FK) Engine + HTML5 2D Canvas Renderer",
+    "rationale": "Zero proprietary runtime lock-in, sub-millisecond evaluation per frame, native TypeScript integration with Planck.js motorcycle physics for future Stage 3 animations, and clean JSON export compatible with Spine/Godot/Unity pipelines."
+  },
+  "bone_to_part_bindings": [
+    { "bone": "left_shoulder", "parts": ["Arms/arm_left_upper.png"], "z_orders": [1] },
+    { "bone": "left_wrist", "parts": ["Hands/hand_left.png"], "z_orders": [2] },
+    { "bone": "left_elbow", "parts": ["Arms/arm_left_forearm.png"], "z_orders": [3] },
+    { "bone": "left_hip", "parts": ["Legs/leg_left_thigh.png"], "z_orders": [4] },
+    { "bone": "left_ankle", "parts": ["Shoes/shoe_left.png"], "z_orders": [5] },
+    { "bone": "left_knee", "parts": ["Legs/leg_left_shin.png"], "z_orders": [6] },
+    { "bone": "pelvis", "parts": ["Legs/pelvis.png"], "z_orders": [7] },
+    { "bone": "neck", "parts": ["Head/neck.png"], "z_orders": [8] },
+    { "bone": "spine", "parts": ["Torso/torso_tshirt.png", "Torso/torso_jacket.png"], "z_orders": [9, 10] },
+    { "bone": "head", "parts": ["Head/head_base.png", "Head/face.png", "Head/hair.png"], "z_orders": [11, 12, 13] },
+    { "bone": "right_hip", "parts": ["Legs/leg_right_thigh.png"], "z_orders": [14] },
+    { "bone": "right_ankle", "parts": ["Shoes/shoe_right.png"], "z_orders": [15] },
+    { "bone": "right_knee", "parts": ["Legs/leg_right_shin.png"], "z_orders": [16] },
+    { "bone": "right_shoulder", "parts": ["Arms/arm_right_upper.png"], "z_orders": [17] },
+    { "bone": "right_wrist", "parts": ["Hands/hand_right.png"], "z_orders": [18] },
+    { "bone": "right_elbow", "parts": ["Arms/arm_right_forearm.png"], "z_orders": [19] }
+  ],
+  "validation_checklist": [
+    "1. Natural Standing (حالت ایستاده طبیعی)",
+    "2. Forward Lean (خم شدن به جلو)",
+    "3. Backward Lean (خم شدن به عقب)",
+    "4. Arms Raised (بالا بردن دست‌ها)",
+    "5. Elbows Bent (خم کردن آرنج‌ها)",
+    "6. Knees Bent (خم کردن زانوها)",
+    "7. Independent Limb Articulation (حرکت مستقل دست و پا)",
+    "8. Controlled Torso & Head Rotation (چرخش کنترل‌شده تنه و سر)"
+  ]
+}
