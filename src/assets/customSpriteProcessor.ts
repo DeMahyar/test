@@ -74,8 +74,8 @@ export interface RiderBlueprintGeometry {
 }
 
 /**
- * Exact measured pixel geometry from the attached 2400x1790 motorcycle JPG
- * and 2400x1792 combined blueprint + standalone rider JPGs.
+ * Exact measured pixel geometry from Bike 1 — original 2400x1790 red dirt bike
+ * ("کراس ۱۲۵ (ساده)") and calibrated Jamshid rider alignment.
  */
 export const BIKE_BLUEPRINT_GEOM: BikeBlueprintGeometry = {
   nativeWidth: 2400,
@@ -111,6 +111,48 @@ export const RIDER_BLUEPRINT_GEOM: RiderBlueprintGeometry = {
   targetGripBikeX: 1432,
   targetGripBikeY: 734,
   restPitchRad: 0.015,
+};
+
+/**
+ * Exact measured pixel geometry from Bike 2 — heavy gold/black/orange motocross
+ * ("هیولای طلایی کویر", 1376x768) with custom Jamshid seat-contact anchor:
+ * - Rider scaled naturally (~0.62x in 1376px space, equivalent to ~0.73x proportional frame scale)
+ * - Hips flush against seat padding (0px vertical gap), hands on handlebar grips, feet on footpegs.
+ */
+export const BIKE2_BLUEPRINT_GEOM: BikeBlueprintGeometry = {
+  nativeWidth: 1376,
+  nativeHeight: 768,
+  rearAxleX: 305.5,
+  rearAxleY: 561.5,
+  frontAxleX: 1090.5,
+  frontAxleY: 561.5,
+  wheelRadiusPx: 188.5,
+  swingarmPivotX: 578,
+  swingarmPivotY: 502,
+  forkBootBottomX: 1000,
+  forkBootBottomY: 382,
+  handlebarGripX: 812,
+  handlebarGripY: 58,
+  footpegX: 615,
+  footpegY: 532,
+  metersPerPx: 1.535 / (1090.5 - 305.5),
+  axleMidLocalX: 0.01,
+  axleRestLocalY: -0.395,
+};
+
+export const RIDER2_BLUEPRINT_GEOM: RiderBlueprintGeometry = {
+  nativeWidth: 2400,
+  nativeHeight: 1792,
+  handGripX: 1445,
+  handGripY: 912,
+  hipPivotX: 935,
+  hipPivotY: 1155,
+  footSoleX: 1150,
+  footSoleY: 1565,
+  relativeScale: 0.675,
+  targetGripBikeX: 822,
+  targetGripBikeY: 74,
+  restPitchRad: 0.032,
 };
 
 export interface PixelTransform {
@@ -449,6 +491,11 @@ export function extractCleanWheelBuffer(
   const fux = fx / fLen;
   const fuy = fy / fLen;
 
+  // Resolution-scaled fork corridor tolerance (works identically on 1376px and 2400px artwork)
+  const resScale = Math.max(0.25, radiusPx / 311.5);
+  const forkPerpTol = Math.max(14, 62 * resScale);
+  const forkProjBack = Math.max(8, 28 * resScale);
+
   for (let y = 0; y < size; y++) {
     const dy = y - half;
     for (let x = 0; x < size; x++) {
@@ -456,13 +503,14 @@ export function extractCleanWheelBuffer(
       const dist2 = dx * dx + dy * dy;
       if (dist2 > maxR2) continue;
 
-      // Detect whether (dx, dy) falls on the upper-left fork-leg corridor (plus mudguard top edge)
+      // Detect whether (dx, dy) falls on the upper-left fork-leg corridor (plus mudguard/caliper)
       const proj = dx * fux + dy * fuy;
       const perp = Math.abs(-dx * fuy + dy * fux);
-      const onForkCorridor = proj > -28 && proj < radiusPx + 20 && perp < 62;
-      // Also avoid any slight top-left overlap near 10-12 o'clock
-      const angle = Math.atan2(dy, dx); // screen Y-down: -PI/2 is 12 o'clock, -2.1 is 10:30
-      const inOccludedArc = onForkCorridor || (angle > -2.55 && angle < -1.35);
+      const onForkCorridor = proj > -forkProjBack && proj < radiusPx + 14 && perp < forkPerpTol;
+      // Also mirror the upper-left fork/caliper sector cleanly from its exact 180° opposite sector
+      const angle = Math.atan2(dy, dx); // screen Y-down: -PI/2 is 12 o'clock, -2.03 is 10:30, PI is 9 o'clock
+      const inOccludedArc =
+        onForkCorridor || (angle > -2.92 && angle < -1.35) || angle > 2.45;
 
       // Sample cleanly from unobstructed sector, or exact 180° opposite clean sector!
       const sx = Math.round(inOccludedArc ? cx - dx : cx + dx);
@@ -588,6 +636,10 @@ export function separateBikeLayers(
 ): SeparatedBikeBuffers {
   const wheel = extractCleanWheelBuffer(bikeRgba, width, height, geom);
 
+  const resScale = Math.max(0.25, geom.wheelRadiusPx / 311.5);
+  const swingarmHalfW = Math.round(42 * resScale);
+  const forkHalfW = Math.round(42 * resScale);
+
   // Extract articulated rear swingarm (pivot -> rear axle)
   const rearSwingarm = extractCapsuleLink(
     bikeRgba,
@@ -597,11 +649,11 @@ export function separateBikeLayers(
     geom.swingarmPivotY,
     geom.rearAxleX,
     geom.rearAxleY,
-    38,
-    38
+    swingarmHalfW,
+    Math.round(38 * resScale)
   );
 
-  // Extract articulated front lower fork leg (gaiter bottom -> front axle)
+  // Extract articulated front lower fork leg (USD fork collar -> front axle)
   const frontForkLeg = extractCapsuleLink(
     bikeRgba,
     width,
@@ -610,36 +662,41 @@ export function separateBikeLayers(
     geom.forkBootBottomY,
     geom.frontAxleX,
     geom.frontAxleY,
-    38,
-    38
+    forkHalfW,
+    Math.round(40 * resScale)
   );
 
-  // Clone bike buffer for chassis and cleanly mask out static wheel disks + lower links
+  // Clone bike buffer for chassis and cleanly mask out static wheel disks + moving lower links
   const chassisRgba = new Uint8ClampedArray(bikeRgba);
-  const wheelMaskR = geom.wheelRadiusPx + 5;
+  const wheelMaskR = geom.wheelRadiusPx + Math.round(5 * resScale);
   const wheelMaskR2 = wheelMaskR * wheelMaskR;
 
-  // Rear red fender / side-panel lower boundary curve (measured on native 2400x1790 bike)
+  // Protect rear fender/side-panel/exhaust on Bike 1 (2400px) and exhaust header on Bike 2 (1376px)
+  const isLegacyRedBike = geom.nativeWidth >= 2000;
   const isProtectedRearBody = (x: number, y: number): boolean => {
-    // Exhaust pipe & muffler (x: 500..680, y: 1005..1140)
-    if (x >= 490 && x <= 685 && y <= 1142 && y >= 995) {
-      // Diagonal underside of muffler
-      const maxY = 1090 + (x - 515) * 0.42;
-      if (y <= maxY) return true;
-    }
-    // Red rear side panel & fender (x: 400..990, y <= ~1225 curving up toward tail)
-    if (x >= 400 && x <= 990) {
-      let curveY = 1000;
-      if (x < 635) {
-        curveY = 1015 + ((x - 400) / 235) * 35;
-      } else if (x < 785) {
-        curveY = 1050 + ((x - 635) / 150) * 172;
-      } else {
-        curveY = 1222;
+    if (isLegacyRedBike) {
+      if (x >= 490 && x <= 685 && y <= 1142 && y >= 995) {
+        const maxY = 1090 + (x - 515) * 0.42;
+        if (y <= maxY) return true;
       }
-      if (y <= curveY) return true;
+      if (x >= 400 && x <= 990) {
+        let curveY = 1000;
+        if (x < 635) {
+          curveY = 1015 + ((x - 400) / 235) * 35;
+        } else if (x < 785) {
+          curveY = 1050 + ((x - 635) / 150) * 172;
+        } else {
+          curveY = 1222;
+        }
+        if (y <= curveY) return true;
+      }
+      return false;
     }
-    return false;
+    return (
+      x >= geom.rearAxleX + geom.wheelRadiusPx * 0.56 &&
+      x <= geom.swingarmPivotX &&
+      y <= geom.rearAxleY - geom.wheelRadiusPx * 0.85
+    );
   };
 
   for (let y = 0; y < height; y++) {
@@ -659,17 +716,17 @@ export function separateBikeLayers(
       const forkDist = pointToSegmentDist(
         x,
         y,
-        geom.forkBootBottomX + 8,
-        geom.forkBootBottomY + 14,
+        geom.forkBootBottomX + Math.round(6 * resScale),
+        geom.forkBootBottomY + Math.round(10 * resScale),
         geom.frontAxleX,
         geom.frontAxleY
       );
-      if (forkDist.t > 0.08 && forkDist.dist <= 39) {
+      if (forkDist.t > 0.08 && forkDist.dist <= forkHalfW + 1) {
         chassisRgba[p + 3] = 0;
         continue;
       }
 
-      // 2. Mask static rear wheel disk (protecting the red rear fender/side-panel/exhaust above!)
+      // 2. Mask static rear wheel disk (protecting rear panel/muffler above)
       const rdx = x - geom.rearAxleX;
       const rdy = y - geom.rearAxleY;
       if (rdx * rdx + rdy * rdy <= wheelMaskR2 && !isProtectedRearBody(x, y)) {
@@ -681,12 +738,12 @@ export function separateBikeLayers(
       const swDist = pointToSegmentDist(
         x,
         y,
-        geom.swingarmPivotX - 18,
-        geom.swingarmPivotY + 4,
+        geom.swingarmPivotX - Math.round(12 * resScale),
+        geom.swingarmPivotY + Math.round(3 * resScale),
         geom.rearAxleX,
         geom.rearAxleY
       );
-      if (swDist.t > 0.05 && swDist.dist <= 41 && !isProtectedRearBody(x, y)) {
+      if (swDist.t > 0.05 && swDist.dist <= swingarmHalfW + 1 && !isProtectedRearBody(x, y)) {
         chassisRgba[p + 3] = 0;
       }
     }
