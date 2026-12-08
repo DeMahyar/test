@@ -116,7 +116,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "../jamshid-motori-debug-v${APP_VERSION_NAME}.apk"
 
       - name: Build & Verify Myket Signed Release (APK + AAB)
-        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both' }}
         env:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
           APP_VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -125,6 +125,10 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret is missing; cannot build signed Myket release." >&2
+            exit 1
+          fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
           export ANDROID_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
           cd android
@@ -158,7 +162,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Myket Release artifacts (Signed APK, AAB & 512px Store Icon)
-        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both' }}
         uses: actions/upload-artifact@v4
         with:
           name: jamshid-motori-myket-release-v${{ steps.version.outputs.name }}
@@ -166,6 +170,7 @@ jobs:
             jamshid-motori-myket-release-*.apk
             jamshid-motori-myket-release-*.aab
             myket-assets/myket-icon-512.png
+          if-no-files-found: error
           retention-days: 90
 
       - name: Attach builds to GitHub Release (on v* tags)
