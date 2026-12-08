@@ -1,23 +1,17 @@
-import type { RenderSnapshot } from '../physics/motorcycleWorld';
-import { STAGES } from '../physics/stages';
-import {
-  evaluateArcadeTerrainY,
-  type CollectibleItem,
-  type TerrainProp,
-} from '../physics/terrain';
+import type { RagdollLimbTransform, RenderSnapshot } from '../physics/motorcycleWorld';
+import { STAGES, type StageId } from '../physics/stages';
+import type { CollectibleItem, TerrainProp } from '../physics/terrain';
 import type { Vec2Point } from '../physics/types';
-import {
-  getVisibleWorldGrassTufts,
-  SPRAWLED_RIDER_HALF_HEIGHT_M,
-} from '../physics/riderMotion';
 import { formatPersianNumber } from '../utils/persian';
 import {
   BIKE_BLUEPRINT_GEOM,
   RIDER_BLUEPRINT_GEOM,
   getSharedCustomMotoSprites,
   type CustomMotoSpriteBundle,
+  type RagdollPartSprite,
   type SuspensionLinkCanvas,
 } from '../assets/customSpriteLoader';
+import type { DrawableAssetSource } from '../assets/assetManager';
 import {
   bikePixelToChassisLocal,
   computeCalibratedRiderHipLocal,
@@ -98,8 +92,8 @@ export class VisualFXPool {
   }
 
   public clear(): void {
-    for (const p of this.particles) p.active = false;
-    for (const pop of this.popups) pop.active = false;
+    for (let i = 0; i < this.particles.length; i++) this.particles[i].active = false;
+    for (let i = 0; i < this.popups.length; i++) this.popups[i].active = false;
   }
 
   public spawnParticle(
@@ -173,6 +167,222 @@ export class VisualFXPool {
     }
   }
 }
+
+// ============================================================================
+// Offscreen Sky Backdrop & Seamless World-Space Soil Pattern Caches
+// Eliminates per-frame gradient allocations and O(width*height) pebble loops
+// during rapid vertical jumps and camera zoom transitions.
+// ============================================================================
+
+interface SkyBackdropCache {
+  stageId: StageId;
+  width: number;
+  height: number;
+  canvas: HTMLCanvasElement;
+}
+
+let skyBackdropCache: SkyBackdropCache | null = null;
+const soilPatternCache = new Map<StageId, { pattern: CanvasPattern | null; tileMeters: number }>();
+const coinTextCache = new Map<number, string>();
+
+function getPersianCoinText(value: number): string {
+  let cached = coinTextCache.get(value);
+  if (!cached) {
+    cached = formatPersianNumber(value);
+    coinTextCache.set(value, cached);
+  }
+  return cached;
+}
+
+function getSkyBackdropCanvas(
+  stageId: StageId,
+  width: number,
+  height: number
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  if (
+    skyBackdropCache &&
+    skyBackdropCache.stageId === stageId &&
+    skyBackdropCache.width === w &&
+    skyBackdropCache.height === h
+  ) {
+    return skyBackdropCache.canvas;
+  }
+
+  const stage = STAGES[stageId];
+  const off = skyBackdropCache?.canvas ?? document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const skyGrad = octx.createLinearGradient(0, 0, 0, h);
+  skyGrad.addColorStop(0, stage.skyTop);
+  skyGrad.addColorStop(0.68, stage.skyBottom);
+  skyGrad.addColorStop(
+    1,
+    stageId === 'countryside' ? '#ECFCCB' : stageId === 'desert' ? '#FDE68A' : '#1E293B'
+  );
+  octx.fillStyle = skyGrad;
+  octx.fillRect(0, 0, w, h);
+
+  if (!stage.isSpace) {
+    const sunX = w * 0.82;
+    const sunY = h * 0.19;
+    const sunHalo = octx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 130);
+    sunHalo.addColorStop(
+      0,
+      stageId === 'desert' ? 'rgba(255, 243, 196, 0.85)' : 'rgba(255, 252, 232, 0.72)'
+    );
+    sunHalo.addColorStop(1, 'rgba(255, 250, 220, 0)');
+    octx.fillStyle = sunHalo;
+    octx.beginPath();
+    octx.arc(sunX, sunY, 130, 0, Math.PI * 2);
+    octx.fill();
+  }
+
+  skyBackdropCache = { stageId, width: w, height: h, canvas: off };
+  return off;
+}
+
+/**
+ * Generates a seamless world-space soil pebble & fleck tile once per stageId.
+ * Anchored in world meter coordinates via CanvasPattern transform so subsoil textures
+ * remain 100% stationary while rendering in a single GPU fill regardless of jump height.
+ */
+function getStageSoilPattern(
+  ctx: CanvasRenderingContext2D,
+  stageId: StageId
+): { pattern: CanvasPattern | null; tileMeters: number } {
+  const cached = soilPatternCache.get(stageId);
+  if (cached) return cached;
+
+  const tileMeters = 5.55; // 3x3 pebble cells (1.85m each)
+  if (typeof document === 'undefined') {
+    return { pattern: null, tileMeters };
+  }
+
+  const stage = STAGES[stageId];
+  const tilePx = 256;
+  const scalePxPerM = tilePx / tileMeters;
+  const off = document.createElement('canvas');
+  off.width = tilePx;
+  off.height = tilePx;
+  const octx = off.getContext('2d');
+  if (!octx) {
+    return { pattern: null, tileMeters };
+  }
+
+  octx.fillStyle = stage.soilColor;
+  octx.fillRect(0, 0, tilePx, tilePx);
+
+  // Subtle organic earth pebbles tiled seamlessly across borders
+  const cell = 1.85;
+  octx.fillStyle = stage.soilPebbleColor;
+  octx.beginPath();
+  for (let ix = 0; ix < 3; ix++) {
+    for (let iy = 0; iy < 3; iy++) {
+      const gx = ix * cell;
+      const gy = iy * cell;
+      const hash = Math.sin((ix + 1) * 12.9898 + (iy + 1) * 78.233) * 43758.5453;
+      const frac = hash - Math.floor(hash);
+      const px = ((gx + (frac - 0.5) * 0.72 + tileMeters) % tileMeters) * scalePxPerM;
+      const py =
+        ((gy + (hash * 1.7 - Math.floor(hash * 1.7) - 0.5) * 0.72 + tileMeters) % tileMeters) *
+        scalePxPerM;
+      const rad = (0.22 + frac * 0.24) * scalePxPerM;
+      // Wrap at tile boundaries for seamless repeat
+      for (const ox of [-tilePx, 0, tilePx]) {
+        for (const oy of [-tilePx, 0, tilePx]) {
+          const cx = px + ox;
+          const cy = py + oy;
+          if (cx + rad < 0 || cx - rad > tilePx || cy + rad < 0 || cy - rad > tilePx) continue;
+          octx.moveTo(cx + rad, cy);
+          octx.arc(cx, cy, rad, 0, Math.PI * 2);
+        }
+      }
+    }
+  }
+  octx.fill();
+
+  // Secondary small mineral flecks
+  octx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  octx.beginPath();
+  for (let ix = 0; ix < 2; ix++) {
+    for (let iy = 0; iy < 2; iy++) {
+      const h = Math.sin((ix + 3) * 45.1 + (iy + 5) * 91.7) * 19381.4;
+      const f = h - Math.floor(h);
+      const px = ((ix * 2.775 + f * 1.8) % tileMeters) * scalePxPerM;
+      const py = ((iy * 2.775 + ((f * 3.7) % 1) * 1.8) % tileMeters) * scalePxPerM;
+      const rad = (0.09 + f * 0.09) * scalePxPerM;
+      octx.moveTo(px + rad, py);
+      octx.arc(px, py, rad, 0, Math.PI * 2);
+    }
+  }
+  octx.fill();
+
+  const pattern = ctx.createPattern(off, 'repeat');
+  if (pattern && typeof DOMMatrix !== 'undefined') {
+    const inv = tileMeters / tilePx;
+    pattern.setTransform(new DOMMatrix().scale(inv, inv));
+  }
+  const entry = { pattern, tileMeters };
+  soilPatternCache.set(stageId, entry);
+  return entry;
+}
+
+// ============================================================================
+// Fast O(log N) Terrain Lookup (replaces repeated O(N) scans & trig evaluations)
+// ============================================================================
+
+function findTerrainIndexAtOrBefore(terrain: Vec2Point[], x: number): number {
+  let lo = 0;
+  let hi = terrain.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (terrain[mid].x <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function sampleTerrainArrayYAndSlope(
+  terrain: Vec2Point[],
+  x: number,
+  out: { y: number; slope: number }
+): void {
+  const n = terrain.length;
+  if (n < 2) {
+    out.y = 0;
+    out.slope = 0;
+    return;
+  }
+  if (x <= terrain[0].x) {
+    out.y = terrain[0].y;
+    out.slope = Math.atan2(terrain[1].y - terrain[0].y, terrain[1].x - terrain[0].x);
+    return;
+  }
+  if (x >= terrain[n - 1].x) {
+    out.y = terrain[n - 1].y;
+    out.slope = Math.atan2(
+      terrain[n - 1].y - terrain[n - 2].y,
+      terrain[n - 1].x - terrain[n - 2].x
+    );
+    return;
+  }
+  const idx = findTerrainIndexAtOrBefore(terrain, x);
+  const p0 = terrain[idx];
+  const p1 = terrain[Math.min(n - 1, idx + 1)];
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const t = dx > 1e-5 ? (x - p0.x) / dx : 0;
+  out.y = p0.y + dy * t;
+  out.slope = Math.atan2(dy, dx || 1);
+}
+
+const SCRATCH_SAMPLE = { y: 0, slope: 0 };
 
 function drawCoilSpring(
   ctx: CanvasRenderingContext2D,
@@ -267,7 +477,7 @@ function drawLimbCapsule(
   ctx.restore();
 }
 
-function drawWheel(
+function drawWheelFallback(
   ctx: CanvasRenderingContext2D,
   pos: Vec2Point,
   angle: number,
@@ -277,79 +487,17 @@ function drawWheel(
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.rotate(angle);
-
-  const lugCount = 16;
-  ctx.fillStyle = '#1E2530';
-  ctx.strokeStyle = '#0F131A';
-  ctx.lineWidth = 0.015;
-  for (let i = 0; i < lugCount; i++) {
-    const a = (i / lugCount) * Math.PI * 2;
-    ctx.save();
-    ctx.rotate(a);
-    ctx.beginPath();
-    ctx.roundRect(radius - 0.032, -0.032, 0.042, 0.064, 0.012);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
   ctx.beginPath();
-  ctx.arc(0, 0, radius - 0.022, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
   ctx.fillStyle = '#242C38';
   ctx.fill();
   ctx.strokeStyle = '#11161E';
   ctx.lineWidth = 0.024;
   ctx.stroke();
-
-  const rimOuter = radius * 0.65;
-  const rimInner = radius * 0.53;
   ctx.beginPath();
-  ctx.arc(0, 0, rimOuter, 0, Math.PI * 2);
-  ctx.fillStyle = '#E2E8F0';
+  ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
+  ctx.fillStyle = isRear ? '#EAB308' : '#E2E8F0';
   ctx.fill();
-  ctx.strokeStyle = '#151B23';
-  ctx.lineWidth = 0.02;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, rimInner, 0, Math.PI * 2);
-  ctx.fillStyle = '#334155';
-  ctx.fill();
-
-  ctx.strokeStyle = '#CBD5E1';
-  ctx.lineWidth = 0.016;
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(a) * rimInner, Math.sin(a) * rimInner);
-    ctx.stroke();
-  }
-
-  if (isRear) {
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.125, 0, Math.PI * 2);
-    ctx.fillStyle = '#EAB308';
-    ctx.fill();
-    ctx.strokeStyle = '#151B23';
-    ctx.lineWidth = 0.018;
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.11, 0, Math.PI * 2);
-    ctx.strokeStyle = '#94A3B8';
-    ctx.lineWidth = 0.022;
-    ctx.stroke();
-  }
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 0.052, 0, Math.PI * 2);
-  ctx.fillStyle = '#F8FAFC';
-  ctx.fill();
-  ctx.strokeStyle = '#151B23';
-  ctx.lineWidth = 0.016;
-  ctx.stroke();
-
   ctx.restore();
 }
 
@@ -363,40 +511,30 @@ function drawParallaxBackground(
 ): void {
   const stage = STAGES[stageId];
 
-  // 1. Vibrant Multi-Stop Atmospheric Sky Gradient
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-  skyGrad.addColorStop(0, stage.skyTop);
-  skyGrad.addColorStop(0.68, stage.skyBottom);
-  skyGrad.addColorStop(
-    1,
-    stageId === 'countryside' ? '#ECFCCB' : stageId === 'desert' ? '#FDE68A' : '#1E293B'
-  );
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, width, height);
+  // 1. Pre-rendered cached Sky Gradient + Sun Halo (1 GPU blit per frame)
+  const skyCache = getSkyBackdropCanvas(stageId, width, height);
+  if (skyCache) {
+    ctx.drawImage(skyCache, 0, 0, width, height);
+  } else {
+    ctx.fillStyle = stage.skyTop;
+    ctx.fillRect(0, 0, width, height);
+  }
 
   if (stage.isSpace) {
-    ctx.save();
-    for (let i = 0; i < 72; i++) {
+    // Lightweight twinkling stars using fast fillRect (zero arc tessellation overhead)
+    ctx.fillStyle = '#F1F5F9';
+    for (let i = 0; i < 48; i++) {
       const sx =
         ((((i * 197.3 - camera.x * 5.5) % (width + 40)) + (width + 40)) % (width + 40)) - 20;
       const sy = (i * 89.7) % (height * 0.64);
-      const twinkle = 0.52 + 0.48 * Math.sin(timeSec * 2.2 + i);
-      ctx.fillStyle = `rgba(241, 245, 249, ${twinkle.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, (i % 3) * 0.6 + 0.9, 0, Math.PI * 2);
-      ctx.fill();
+      const sz = (i % 3) + 1.5;
+      ctx.globalAlpha = 0.45 + 0.48 * Math.sin(timeSec * 2.2 + i);
+      ctx.fillRect(sx, sy, sz, sz);
     }
+    ctx.globalAlpha = 1;
 
     const ex = width * 0.78 - ((camera.x * 1.1) % (width * 1.4));
     const ey = height * 0.22;
-    const glow = ctx.createRadialGradient(ex, ey, 28, ex, ey, 64);
-    glow.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
-    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(ex, ey, 64, 0, Math.PI * 2);
-    ctx.fill();
-
     ctx.beginPath();
     ctx.arc(ex, ey, 36, 0, Math.PI * 2);
     ctx.fillStyle = '#38BDF8';
@@ -411,48 +549,40 @@ function drawParallaxBackground(
     ctx.beginPath();
     ctx.arc(ex, ey, 36, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
   } else {
-    // Warm sunlit halo & stylized multi-depth cartoon clouds (0.06x parallax)
-    ctx.save();
-    const sunX = width * 0.82;
-    const sunY = height * 0.19;
-    const sunHalo = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 130);
-    sunHalo.addColorStop(
-      0,
-      stageId === 'desert' ? 'rgba(255, 243, 196, 0.85)' : 'rgba(255, 252, 232, 0.72)'
-    );
-    sunHalo.addColorStop(1, 'rgba(255, 250, 220, 0)');
-    ctx.fillStyle = sunHalo;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, 130, 0, Math.PI * 2);
-    ctx.fill();
-
+    // Stylized multi-depth cartoon clouds batched into ONE path fill
     const cloudSpan = 340;
     const shift = camera.x * 7.5;
     const firstIdx = Math.floor((shift - 180) / cloudSpan);
     const count = Math.ceil(width / cloudSpan) + 3;
     ctx.fillStyle =
       stageId === 'desert' ? 'rgba(255, 247, 224, 0.72)' : 'rgba(255, 255, 255, 0.86)';
+    ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const idx = firstIdx + i;
       const cx = idx * cloudSpan - shift;
       const cy = 58 + Math.abs(Math.sin(idx * 2.3)) * 86;
       const s = 0.78 + Math.abs(Math.cos(idx * 1.7)) * 0.46;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 24 * s, 0, Math.PI * 2);
-      ctx.arc(cx + 22 * s, cy - 9 * s, 28 * s, 0, Math.PI * 2);
-      ctx.arc(cx + 48 * s, cy - 2 * s, 23 * s, 0, Math.PI * 2);
-      ctx.arc(cx + 25 * s, cy + 8 * s, 22 * s, 0, Math.PI * 2);
-      ctx.fill();
+      const r1 = 24 * s;
+      const r2 = 28 * s;
+      const r3 = 23 * s;
+      const r4 = 22 * s;
+      ctx.moveTo(cx + r1, cy);
+      ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+      ctx.moveTo(cx + 22 * s + r2, cy - 9 * s);
+      ctx.arc(cx + 22 * s, cy - 9 * s, r2, 0, Math.PI * 2);
+      ctx.moveTo(cx + 48 * s + r3, cy - 2 * s);
+      ctx.arc(cx + 48 * s, cy - 2 * s, r3, 0, Math.PI * 2);
+      ctx.moveTo(cx + 25 * s + r4, cy + 8 * s);
+      ctx.arc(cx + 25 * s, cy + 8 * s, r4, 0, Math.PI * 2);
     }
-    ctx.restore();
+    ctx.fill();
   }
 
-  // 2. Ultra-Far Atmospheric Mountain Peaks (0.08x)
-  ctx.save();
-  const ridgeStep = 26;
-  const peakBaseY = height * 0.59 + Math.max(-42, Math.min(54, camera.y * 1.4));
+  // 2-4. Three Atmospheric Parallax Hill Bands (smooth clamped vertical parallax)
+  const ridgeStep = 34;
+  const camYClampedPeak = Math.max(-42, Math.min(54, camera.y * 1.4));
+  const peakBaseY = height * 0.59 + camYClampedPeak;
   ctx.beginPath();
   ctx.moveTo(0, height);
   for (let sx = 0; sx <= width + ridgeStep; sx += ridgeStep) {
@@ -473,7 +603,6 @@ function drawParallaxBackground(
         : 'rgba(30, 41, 59, 0.68)';
   ctx.fill();
 
-  // 3. Distant Parallax Mountains (0.15x)
   const farBaseY = height * 0.67 + Math.max(-58, Math.min(68, camera.y * 2.5));
   ctx.beginPath();
   ctx.moveTo(0, height);
@@ -490,7 +619,6 @@ function drawParallaxBackground(
   ctx.fillStyle = stage.farHillColor;
   ctx.fill();
 
-  // 4. Mid-ground Rolling Hills (0.30x)
   const midBaseY = height * 0.77 + Math.max(-72, Math.min(82, camera.y * 4.8));
   ctx.beginPath();
   ctx.moveTo(0, height);
@@ -503,21 +631,18 @@ function drawParallaxBackground(
   ctx.closePath();
   ctx.fillStyle = stage.midHillColor;
   ctx.fill();
-  ctx.restore();
 }
 
 function drawStageProp(
   ctx: CanvasRenderingContext2D,
   prop: TerrainProp,
-  stageId: RenderSnapshot['stageId']
+  stageId: RenderSnapshot['stageId'],
+  terrain: Vec2Point[]
 ): void {
   const s = prop.scale;
-  // Sink prop base slightly into terrain crust (-0.12m) so nothing ever floats on slopes
-  const groundY = evaluateArcadeTerrainY(stageId, prop.x);
-  const slopeAngle = Math.atan2(
-    evaluateArcadeTerrainY(stageId, prop.x + 0.25) - evaluateArcadeTerrainY(stageId, prop.x - 0.25),
-    0.5
-  );
+  sampleTerrainArrayYAndSlope(terrain, prop.x, SCRATCH_SAMPLE);
+  const groundY = SCRATCH_SAMPLE.y;
+  const slopeAngle = SCRATCH_SAMPLE.slope;
 
   ctx.save();
   ctx.translate(prop.x, groundY - 0.12);
@@ -542,7 +667,6 @@ function drawStageProp(
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? '', 0, -0.98);
   } else if (prop.kind === 'tree') {
-    // Slight natural tilt following gentle hills while remaining upright
     ctx.rotate(slopeAngle * 0.18);
     ctx.fillStyle = '#734521';
     ctx.strokeStyle = '#1E2914';
@@ -558,7 +682,6 @@ function drawStageProp(
     ctx.fill();
     ctx.stroke();
 
-    // Soft sunlit canopy highlight
     ctx.fillStyle = 'rgba(190, 242, 100, 0.34)';
     ctx.beginPath();
     ctx.arc(-0.12 * s, 1.38 * s, 0.28 * s, 0, Math.PI * 2);
@@ -703,7 +826,7 @@ function drawCollectible(
     ctx.font = `800 ${(r * 0.85).toFixed(2)}px "Vazirmatn", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(formatPersianNumber(item.value), 0, 0.01);
+    ctx.fillText(getPersianCoinText(item.value), 0, 0.01);
   }
 
   ctx.restore();
@@ -724,7 +847,7 @@ function chassisLocalToWorld(
 
 function drawCustomSpinningWheel(
   ctx: CanvasRenderingContext2D,
-  wheelCanvas: HTMLCanvasElement,
+  wheelCanvas: DrawableAssetSource,
   wheelCenterPx: number,
   wheelRadiusPx: number,
   pos: Vec2Point,
@@ -754,10 +877,11 @@ function drawCustomSuspensionLink(
   const worldAngle = Math.atan2(worldDy, worldDx);
   const worldDist = Math.hypot(worldDx, worldDy);
 
+  const linkMetersPerPx = metersPerPx / Math.max(0.05, link.scaleFactor);
   const nativeDx = link.pivotX - link.axleX;
   const nativeDyUp = -(link.pivotY - link.axleY);
   const nativeAngle = Math.atan2(nativeDyUp, nativeDx);
-  const nativeLenWorld = link.lengthPx * metersPerPx;
+  const nativeLenWorld = link.lengthPx * linkMetersPerPx;
   const lengthScale =
     stretchToSpan && nativeLenWorld > 0.05
       ? Math.max(0.84, Math.min(1.16, worldDist / nativeLenWorld))
@@ -766,9 +890,262 @@ function drawCustomSuspensionLink(
   ctx.save();
   ctx.translate(axleWorld.x, axleWorld.y);
   ctx.rotate(worldAngle - nativeAngle);
-  ctx.scale(metersPerPx * lengthScale, -metersPerPx);
+  ctx.scale(linkMetersPerPx * lengthScale, -linkMetersPerPx);
   ctx.drawImage(link.canvas, -link.axleX, -link.axleY);
   ctx.restore();
+}
+
+// ============================================================================
+// Full Bilateral Articulated 2D Ragdoll Death Renderer
+// Driven live by the 11 independent Planck.js bodies (pelvis, torso, head,
+// left/right upperArm, forearm, thigh, shin) using Jamshid's 19 pre-baked
+// transparent body-part WebP sprites. Zero static rotating plank!
+// ============================================================================
+
+const RAGDOLL_M_PER_PX = 0.00188;
+
+function ragLocalToWorld(origin: Vec2Point, angleRad: number, lx: number, ly: number): Vec2Point {
+  const c = Math.cos(angleRad);
+  const s = Math.sin(angleRad);
+  return {
+    x: origin.x + lx * c - ly * s,
+    y: origin.y + lx * s + ly * c,
+  };
+}
+
+function drawRagdollPart(
+  ctx: CanvasRenderingContext2D,
+  part: RagdollPartSprite | null | undefined,
+  worldPos: Vec2Point,
+  worldAngleRad: number,
+  pivotX: number,
+  pivotY: number,
+  scaleX: number,
+  scaleY: number
+): void {
+  if (!part) return;
+  ctx.save();
+  ctx.translate(worldPos.x, worldPos.y);
+  ctx.rotate(worldAngleRad);
+  ctx.scale(scaleX, -scaleY);
+  ctx.drawImage(
+    part.source,
+    -part.nativeWidth * pivotX,
+    -part.nativeHeight * pivotY,
+    part.nativeWidth,
+    part.nativeHeight
+  );
+  ctx.restore();
+}
+
+function drawRagdollLimb(
+  ctx: CanvasRenderingContext2D,
+  part: RagdollPartSprite | null | undefined,
+  limb: RagdollLimbTransform,
+  pivotX: number,
+  pivotY: number,
+  endPivotY: number,
+  widthScaleMultiplier: number
+): void {
+  if (!part) return;
+  const dx = limb.end.x - limb.start.x;
+  const dy = limb.end.y - limb.start.y;
+  const segLen = Math.max(0.05, Math.hypot(dx, dy));
+  const segAngle = Math.atan2(dy, dx);
+  const worldAngle = segAngle + Math.PI * 0.5;
+
+  const spanPx = Math.max(40, part.nativeHeight * (endPivotY - pivotY));
+  const scaleY = segLen / spanPx;
+  const scaleX = RAGDOLL_M_PER_PX * widthScaleMultiplier;
+
+  drawRagdollPart(ctx, part, limb.start, worldAngle, pivotX, pivotY, scaleX, scaleY);
+}
+
+function drawArticulatedJamshidRagdoll(
+  ctx: CanvasRenderingContext2D,
+  snap: RenderSnapshot,
+  parts: Record<string, RagdollPartSprite | null>,
+  timeSec: number
+): void {
+  const limbs = snap.ragdollLimbs;
+  const hasSpriteParts =
+    Boolean(parts.torso_jacket) &&
+    Boolean(parts.head_base) &&
+    Boolean(parts.pelvis) &&
+    Boolean(parts.arm_right_upper) &&
+    Boolean(parts.leg_right_thigh);
+
+  if (!hasSpriteParts || !limbs) {
+    // Graceful articulated procedural fallback (still true multi-limb ragdoll, never a static plank!)
+    if (limbs) {
+      drawLimbCapsule(ctx, limbs.thigh.start, limbs.thigh.end, 0.068, '#1E3A8A');
+      drawLimbCapsule(ctx, limbs.shin.start, limbs.shin.end, 0.055, '#1D4ED8');
+      drawLimbCapsule(ctx, limbs.upperArm.start, limbs.upperArm.end, 0.054, '#18181B');
+      drawLimbCapsule(ctx, limbs.forearm.start, limbs.forearm.end, 0.045, '#27272A');
+    }
+    const neckFallback = ragLocalToWorld(snap.torsoPos, snap.torsoAngle, 0.02, 0.44);
+    drawLimbCapsule(ctx, snap.pelvisPos, neckFallback, 0.11, '#18181B');
+    ctx.beginPath();
+    ctx.arc(snap.headPos.x, snap.headPos.y, 0.145, 0, Math.PI * 2);
+    ctx.fillStyle = '#FDBA74';
+    ctx.fill();
+    ctx.strokeStyle = '#151B23';
+    ctx.lineWidth = 0.025;
+    ctx.stroke();
+    return;
+  }
+
+  const leftArmUpper = limbs.leftUpperArm ?? limbs.upperArm;
+  const leftArmForearm = limbs.leftForearm ?? limbs.forearm;
+  const leftLegThigh = limbs.leftThigh ?? limbs.thigh;
+  const leftLegShin = limbs.leftShin ?? limbs.shin;
+
+  // PASS 1: Far-side (Left) pre-shaded limbs for clean 2.5D depth
+  drawRagdollLimb(ctx, parts.arm_left_upper, leftArmUpper, 0.5, 0.16, 0.84, 0.84);
+  drawRagdollPart(
+    ctx,
+    parts.hand_left,
+    leftArmForearm.end,
+    leftArmForearm.angle,
+    0.22,
+    0.5,
+    RAGDOLL_M_PER_PX * 0.62,
+    RAGDOLL_M_PER_PX * 0.62
+  );
+  drawRagdollLimb(ctx, parts.arm_left_forearm, leftArmForearm, 0.5, 0.15, 0.87, 0.82);
+
+  drawRagdollLimb(ctx, parts.leg_left_thigh, leftLegThigh, 0.5, 0.16, 0.85, 0.84);
+  drawRagdollPart(
+    ctx,
+    parts.shoe_left,
+    leftLegShin.end,
+    leftLegShin.angle + Math.PI * 0.5,
+    0.34,
+    0.26,
+    RAGDOLL_M_PER_PX * 0.82,
+    RAGDOLL_M_PER_PX * 0.82
+  );
+  drawRagdollLimb(ctx, parts.leg_left_shin, leftLegShin, 0.48, 0.14, 0.86, 0.84);
+
+  // PASS 2: Core body (Pelvis -> Neck -> T-shirt -> Leather Jacket -> Head -> Face -> Mullet Hair)
+  const pelvisPos = snap.pelvisPos;
+  const pelvisAngle = snap.pelvisAngle;
+  const torsoPos = snap.torsoPos;
+  const torsoAngle = snap.torsoAngle;
+  const neckPos = ragLocalToWorld(torsoPos, torsoAngle, 0.025, 0.40);
+  const headPos = snap.headPos;
+  const headAngle = snap.headAngle;
+
+  drawRagdollPart(
+    ctx,
+    parts.pelvis,
+    pelvisPos,
+    pelvisAngle,
+    0.5,
+    0.36,
+    RAGDOLL_M_PER_PX * 0.86,
+    RAGDOLL_M_PER_PX * 0.82
+  );
+  drawRagdollPart(
+    ctx,
+    parts.neck,
+    neckPos,
+    torsoAngle + (headAngle - torsoAngle) * 0.45,
+    0.5,
+    0.8,
+    RAGDOLL_M_PER_PX * 0.72,
+    RAGDOLL_M_PER_PX * 0.72
+  );
+
+  const tshirtPos = ragLocalToWorld(torsoPos, torsoAngle, 0.044, -0.01);
+  drawRagdollPart(
+    ctx,
+    parts.torso_tshirt,
+    tshirtPos,
+    torsoAngle,
+    0.5,
+    0.86,
+    RAGDOLL_M_PER_PX * 0.56,
+    RAGDOLL_M_PER_PX * 0.82
+  );
+
+  const jacketPos = ragLocalToWorld(torsoPos, torsoAngle, 0, -0.012);
+  drawRagdollPart(
+    ctx,
+    parts.torso_jacket,
+    jacketPos,
+    torsoAngle,
+    0.5,
+    0.86,
+    RAGDOLL_M_PER_PX * 0.84,
+    RAGDOLL_M_PER_PX * 0.84
+  );
+
+  const headBasePos = ragLocalToWorld(headPos, headAngle, 0.006, -0.014);
+  drawRagdollPart(
+    ctx,
+    parts.head_base,
+    headBasePos,
+    headAngle,
+    0.44,
+    0.86,
+    RAGDOLL_M_PER_PX * 0.90,
+    RAGDOLL_M_PER_PX * 0.90
+  );
+
+  const facePos = ragLocalToWorld(headPos, headAngle, 0.072, 0.158);
+  drawRagdollPart(
+    ctx,
+    parts.face,
+    facePos,
+    headAngle,
+    0.5,
+    0.5,
+    RAGDOLL_M_PER_PX * 0.68,
+    RAGDOLL_M_PER_PX * 0.68
+  );
+
+  // Dynamic mullet hair flutter during fall, decaying smoothly as Jamshid settles
+  const flutterAmp = snap.deathAnim.phase === 'Settling' || snap.deathAnim.phase === 'DeathComplete' ? 0.02 : 0.11;
+  const hairFlutter = Math.sin(timeSec * 14) * flutterAmp;
+  const hairPos = ragLocalToWorld(headPos, headAngle, 0.02, 0.198);
+  drawRagdollPart(
+    ctx,
+    parts.hair,
+    hairPos,
+    headAngle + hairFlutter,
+    0.56,
+    0.48,
+    RAGDOLL_M_PER_PX * 0.94,
+    RAGDOLL_M_PER_PX * 0.94
+  );
+
+  // PASS 3: Near-side (Right) leg & arm in crisp foreground
+  drawRagdollLimb(ctx, parts.leg_right_thigh, limbs.thigh, 0.5, 0.16, 0.85, 0.88);
+  drawRagdollPart(
+    ctx,
+    parts.shoe_right,
+    limbs.shin.end,
+    limbs.shin.angle + Math.PI * 0.5,
+    0.34,
+    0.26,
+    RAGDOLL_M_PER_PX * 0.86,
+    RAGDOLL_M_PER_PX * 0.86
+  );
+  drawRagdollLimb(ctx, parts.leg_right_shin, limbs.shin, 0.48, 0.14, 0.86, 0.88);
+
+  drawRagdollLimb(ctx, parts.arm_right_upper, limbs.upperArm, 0.5, 0.16, 0.84, 0.88);
+  drawRagdollPart(
+    ctx,
+    parts.hand_right,
+    limbs.forearm.end,
+    limbs.forearm.angle,
+    0.22,
+    0.5,
+    RAGDOLL_M_PER_PX * 0.64,
+    RAGDOLL_M_PER_PX * 0.64
+  );
+  drawRagdollLimb(ctx, parts.arm_right_forearm, limbs.forearm, 0.5, 0.15, 0.87, 0.86);
 }
 
 const CALIBRATED_RIDER_HIP = computeCalibratedRiderHipLocal(
@@ -786,11 +1163,28 @@ const VISUAL_FORK_BOOT_LOCAL = bikePixelToChassisLocal(
   BIKE_BLUEPRINT_GEOM
 );
 
+const BIKE_WORLD_S = BIKE_BLUEPRINT_GEOM.metersPerPx;
+const BIKE_ORIGIN_X =
+  BIKE_BLUEPRINT_GEOM.axleMidLocalX -
+  (BIKE_BLUEPRINT_GEOM.rearAxleX + BIKE_BLUEPRINT_GEOM.frontAxleX) * 0.5 * BIKE_WORLD_S;
+const BIKE_ORIGIN_Y =
+  -BIKE_BLUEPRINT_GEOM.axleRestLocalY -
+  (BIKE_BLUEPRINT_GEOM.rearAxleY + BIKE_BLUEPRINT_GEOM.frontAxleY) * 0.5 * BIKE_WORLD_S;
+const BIKE_DRAW_W = BIKE_BLUEPRINT_GEOM.nativeWidth * BIKE_WORLD_S;
+const BIKE_DRAW_H = BIKE_BLUEPRINT_GEOM.nativeHeight * BIKE_WORLD_S;
+
+const RIDER_WORLD_S = BIKE_WORLD_S * RIDER_BLUEPRINT_GEOM.relativeScale;
+const RIDER_DRAW_X = -RIDER_BLUEPRINT_GEOM.hipPivotX * RIDER_WORLD_S;
+const RIDER_DRAW_Y = -RIDER_BLUEPRINT_GEOM.hipPivotY * RIDER_WORLD_S;
+const RIDER_DRAW_W = RIDER_BLUEPRINT_GEOM.nativeWidth * RIDER_WORLD_S;
+const RIDER_DRAW_H = RIDER_BLUEPRINT_GEOM.nativeHeight * RIDER_WORLD_S;
+
 /**
- * Renders the full-viewport cartoon arcade scene: 4-layer parallax hills, rich layered
- * terrain strata with strictly world-space grass/pebbles, grounded props, collectibles,
- * custom lossless motorcycle + hip-pivoted / crash-detached Jamshid sprite, particles,
- * and Vazirmatn Persian score popups.
+ * Renders the full-viewport cartoon arcade scene at locked 60 FPS with:
+ * - Pre-cached sky backdrop + seamless world-space tiled subsoil pattern (zero vertical zoom stutter)
+ * - O(log N) binary-searched terrain slice & single-path batched world-space grass tufts
+ * - Pre-baked GPU ImageBitmap motorcycle & seated rider sprites
+ * - Full 11-body bilateral articulated 2D ragdoll death animation (zero static lying plank)
  */
 export function renderMotorcycleScene(
   ctx: CanvasRenderingContext2D,
@@ -804,17 +1198,16 @@ export function renderMotorcycleScene(
   timeSec: number,
   sprites: CustomMotoSpriteBundle = getSharedCustomMotoSprites()
 ): void {
-  const stage = STAGES[snap.stageId];
+  const stage = STAGES[snap.stageId] ?? STAGES.countryside;
+
+  // Enforce high-quality subpixel sprite filtering every frame (prevents pixelation/shimmering)
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const anchorScreenX = width * (camera.anchorXFrac ?? 0.34) + camera.shakeX;
   const anchorScreenY = height * (camera.anchorYFrac ?? 0.56) + camera.shakeY;
 
-  const worldToScreen = (wx: number, wy: number) => ({
-    sx: anchorScreenX + (wx - camera.x) * camera.zoom,
-    sy: anchorScreenY - (wy - camera.y) * camera.zoom,
-  });
-
-  // 1. Multi-layer Parallax Sky, Sun/Stars, Clouds & Rolling Hills
+  // 1. Cached Sky + Batched Clouds + 3-Layer Parallax Hills
   drawParallaxBackground(ctx, width, height, camera, snap.stageId, timeSec);
 
   // Enter world-space Y-up transform (1 unit = 1 meter)
@@ -830,11 +1223,13 @@ export function renderMotorcycleScene(
   const viewRight = camera.x + rightMeters + 4;
   const bottomY = camera.y - halfH - 10;
 
-  // 2. Grounded Roadside Props & 100m Persian Signposts (behind terrain top lip)
+  const terrain = snap.terrain;
+
+  // 2. Grounded Roadside Props & 100m Persian Signposts (frustum-culled, O(log N) height)
   for (let i = 0; i < snap.props.length; i++) {
     const prop = snap.props[i];
     if (prop.x < viewLeft - 2 || prop.x > viewRight + 2) continue;
-    drawStageProp(ctx, prop, snap.stageId);
+    drawStageProp(ctx, prop, snap.stageId, terrain);
   }
 
   // Personal Best Pennant Flag
@@ -842,26 +1237,13 @@ export function renderMotorcycleScene(
     drawBestFlag(ctx, bestDistanceM, bestGroundY);
   }
 
-  // 3. Rich Layered Cartoon Terrain + World-Space Stationary Grass Tufts
-  const terrain = snap.terrain;
+  // 3. Layered Cartoon Terrain with Single-Fill Tiled World-Space Subsoil + Batched Grass Tufts
   if (terrain.length > 1) {
-    let startIdx = 0;
-    while (startIdx + 1 < terrain.length && terrain[startIdx + 1].x < viewLeft) {
-      startIdx++;
-    }
-    let endIdx = startIdx;
-    while (endIdx + 1 < terrain.length && terrain[endIdx].x <= viewRight) {
-      endIdx++;
-    }
+    const startIdx = Math.max(0, findTerrainIndexAtOrBefore(terrain, viewLeft) - 1);
+    const endIdx = Math.min(terrain.length - 1, findTerrainIndexAtOrBefore(terrain, viewRight) + 2);
 
     if (endIdx > startIdx) {
-      let maxSurfaceY = -Infinity;
-      for (let i = startIdx; i <= endIdx; i++) {
-        if (terrain[i].y > maxSurfaceY) maxSurfaceY = terrain[i].y;
-      }
-
-      // Underground earth polygon with layered subsoil gradient
-      ctx.save();
+      // Underground earth polygon filled ONCE with world-space tiled subsoil pebble pattern
       ctx.beginPath();
       ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y);
       for (let i = startIdx + 1; i <= endIdx; i++) {
@@ -871,176 +1253,132 @@ export function renderMotorcycleScene(
       ctx.lineTo(terrain[startIdx].x, bottomY);
       ctx.closePath();
 
-      const soilGrad = ctx.createLinearGradient(0, maxSurfaceY, 0, bottomY);
-      soilGrad.addColorStop(0, stage.soilColor);
-      soilGrad.addColorStop(0.45, stage.soilColor);
-      soilGrad.addColorStop(
-        1,
-        snap.stageId === 'countryside'
-          ? '#4A2B16'
-          : snap.stageId === 'desert'
-            ? '#7C431C'
-            : '#1E293B'
-      );
-      ctx.fillStyle = soilGrad;
+      const soilPat = getStageSoilPattern(ctx, snap.stageId);
+      ctx.fillStyle = soilPat.pattern ?? stage.soilColor;
       ctx.fill();
 
-      // Clip inside terrain polygon for world-space underground strata & pebbles
-      ctx.clip();
+      // Subtle subsurface shadow band & ambient occlusion directly beneath top crust (no ctx.clip needed!)
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
 
-      // Subtle subsurface soil strata band following contour
       ctx.beginPath();
       ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.55);
       for (let i = startIdx + 1; i <= endIdx; i++) {
         ctx.lineTo(terrain[i].x, terrain[i].y - 0.55);
       }
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.11)';
-      ctx.lineWidth = 0.52;
-      ctx.lineJoin = 'round';
+      ctx.lineWidth = 0.50;
       ctx.stroke();
 
-      // Strictly world-space grid pebbles (anchored to gx/gy integers — zero camera drift)
-      ctx.fillStyle = stage.soilPebbleColor;
-      const cell = 1.85;
-      const gx0 = Math.floor(viewLeft / cell) * cell;
-      const gx1 = Math.ceil(viewRight / cell) * cell;
-      const gy0 = Math.floor((camera.y - halfH - 1.5) / cell) * cell;
-      const gy1 = Math.ceil((maxSurfaceY + 0.4) / cell) * cell;
-
-      ctx.beginPath();
-      for (let gx = gx0; gx <= gx1; gx += cell) {
-        for (let gy = gy0; gy <= gy1; gy += cell) {
-          const hash = Math.sin(gx * 12.9898 + gy * 78.233) * 43758.5453;
-          const frac = hash - Math.floor(hash);
-          const ox = (frac - 0.5) * 0.72;
-          const oy = (hash * 1.7 - Math.floor(hash * 1.7) - 0.5) * 0.72;
-          const rad = 0.22 + frac * 0.26;
-          const px = gx + ox;
-          const py = gy + oy;
-          ctx.moveTo(px + rad, py);
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-        }
-      }
-      ctx.fill();
-
-      // Secondary small highlight flecks in subsoil
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.beginPath();
-      for (let gx = gx0; gx <= gx1; gx += cell * 1.5) {
-        for (let gy = gy0; gy <= gy1; gy += cell * 1.5) {
-          const h = Math.sin(gx * 45.1 + gy * 91.7) * 19381.4;
-          const f = h - Math.floor(h);
-          const px = gx + (f - 0.5) * 0.9;
-          const py = gy + (Math.sin(gx + gy) * 0.45);
-          const rad = 0.09 + f * 0.09;
-          ctx.moveTo(px + rad, py);
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-        }
-      }
-      ctx.fill();
-
-      // Soft dark ambient occlusion shadow band directly beneath the top crust
       ctx.beginPath();
       ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.22);
       for (let i = startIdx + 1; i <= endIdx; i++) {
         ctx.lineTo(terrain[i].x, terrain[i].y - 0.22);
       }
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.26)';
-      ctx.lineWidth = 0.26;
-      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.lineWidth = 0.24;
       ctx.stroke();
-      ctx.restore();
 
       // Thick organic surface crust (dark outline -> main grass/sand/regolith -> bright top curb)
-      const traceSurface = (yOff: number) => {
-        ctx.beginPath();
-        ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y + yOff);
-        for (let i = startIdx + 1; i <= endIdx; i++) {
-          ctx.lineTo(terrain[i].x, terrain[i].y + yOff);
-        }
-      };
-
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-
-      traceSurface(-0.05);
+      ctx.beginPath();
+      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.05);
+      for (let i = startIdx + 1; i <= endIdx; i++) {
+        ctx.lineTo(terrain[i].x, terrain[i].y - 0.05);
+      }
       ctx.strokeStyle = stage.surfaceOutline;
       ctx.lineWidth = 0.30;
       ctx.stroke();
 
-      traceSurface(-0.02);
+      ctx.beginPath();
+      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.02);
+      for (let i = startIdx + 1; i <= endIdx; i++) {
+        ctx.lineTo(terrain[i].x, terrain[i].y - 0.02);
+      }
       ctx.strokeStyle = stage.surfaceColor;
       ctx.lineWidth = 0.21;
       ctx.stroke();
 
-      traceSurface(0.035);
+      ctx.beginPath();
+      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y + 0.035);
+      for (let i = startIdx + 1; i <= endIdx; i++) {
+        ctx.lineTo(terrain[i].x, terrain[i].y + 0.035);
+      }
       ctx.strokeStyle = stage.surfaceHighlight;
       ctx.lineWidth = 0.065;
       ctx.stroke();
 
-      // Strictly World-Space Anchored Grass Tufts / Roadside Pebbles (100% invariant to camera.x)
-      const worldTufts = getVisibleWorldGrassTufts(viewLeft, viewRight, 2.25);
-      for (let t = 0; t < worldTufts.length; t++) {
-        const tuft = worldTufts[t];
-        const gy = evaluateArcadeTerrainY(snap.stageId, tuft.worldX);
-        const slope = Math.atan2(
-          evaluateArcadeTerrainY(snap.stageId, tuft.worldX + 0.2) -
-            evaluateArcadeTerrainY(snap.stageId, tuft.worldX - 0.2),
-          0.4
-        );
+      // Strictly World-Space Anchored Grass Tufts / Pebbles batched into ONE path (zero allocations!)
+      const spacingM = 2.25;
+      const kStart = Math.floor(viewLeft / spacingM) - 1;
+      const kEnd = Math.ceil(viewRight / spacingM) + 1;
+      const isCountryside = snap.stageId === 'countryside';
 
-        ctx.save();
-        ctx.translate(tuft.worldX, gy + 0.02);
-        ctx.rotate(slope * 0.72);
-        const sc = tuft.scale;
+      ctx.fillStyle = isCountryside
+        ? stage.surfaceColor
+        : snap.stageId === 'desert'
+          ? '#B47B3D'
+          : '#64748B';
+      ctx.strokeStyle = stage.surfaceOutline;
+      ctx.lineWidth = isCountryside ? 0.022 : 0.02;
+      ctx.beginPath();
 
-        if (snap.stageId === 'countryside') {
-          ctx.fillStyle = stage.surfaceColor;
-          ctx.strokeStyle = stage.surfaceOutline;
-          ctx.lineWidth = 0.022;
-          ctx.beginPath();
-          if (tuft.variant === 0) {
-            ctx.moveTo(-0.15 * sc, -0.02);
-            ctx.lineTo(-0.08 * sc, 0.20 * sc);
-            ctx.lineTo(-0.01 * sc, 0.08 * sc);
-            ctx.lineTo(0.06 * sc, 0.24 * sc);
-            ctx.lineTo(0.15 * sc, -0.02);
-          } else if (tuft.variant === 1) {
-            ctx.moveTo(-0.18 * sc, -0.02);
-            ctx.lineTo(-0.12 * sc, 0.16 * sc);
-            ctx.lineTo(-0.04 * sc, 0.07 * sc);
-            ctx.lineTo(0.02 * sc, 0.25 * sc);
-            ctx.lineTo(0.08 * sc, 0.08 * sc);
-            ctx.lineTo(0.15 * sc, 0.18 * sc);
-            ctx.lineTo(0.18 * sc, -0.02);
+      for (let k = kStart; k <= kEnd; k++) {
+        const h1 = Math.sin(k * 127.1 + 311.7) * 43758.5453123;
+        const f1 = h1 - Math.floor(h1);
+        const worldX = k * spacingM + (f1 - 0.5) * spacingM * 0.55;
+        if (worldX < viewLeft - 0.5 || worldX > viewRight + 0.5) continue;
+
+        const h2 = Math.sin(k * 269.5 + 183.3) * 43758.5453123;
+        const sc = 0.78 + (h2 - Math.floor(h2)) * 0.52;
+
+        sampleTerrainArrayYAndSlope(terrain, worldX, SCRATCH_SAMPLE);
+        const gy = SCRATCH_SAMPLE.y + 0.02;
+        const rot = SCRATCH_SAMPLE.slope * 0.72;
+        const cs = Math.cos(rot);
+        const sn = Math.sin(rot);
+
+        if (isCountryside) {
+          const variant = Math.abs(k) % 3;
+          const pt = (lx: number, ly: number, move: boolean) => {
+            const wx = worldX + lx * cs - ly * sn;
+            const wy = gy + lx * sn + ly * cs;
+            if (move) ctx.moveTo(wx, wy);
+            else ctx.lineTo(wx, wy);
+          };
+          if (variant === 0) {
+            pt(-0.15 * sc, -0.02, true);
+            pt(-0.08 * sc, 0.20 * sc, false);
+            pt(-0.01 * sc, 0.08 * sc, false);
+            pt(0.06 * sc, 0.24 * sc, false);
+            pt(0.15 * sc, -0.02, false);
+          } else if (variant === 1) {
+            pt(-0.18 * sc, -0.02, true);
+            pt(-0.12 * sc, 0.16 * sc, false);
+            pt(-0.04 * sc, 0.07 * sc, false);
+            pt(0.02 * sc, 0.25 * sc, false);
+            pt(0.08 * sc, 0.08 * sc, false);
+            pt(0.15 * sc, 0.18 * sc, false);
+            pt(0.18 * sc, -0.02, false);
           } else {
-            ctx.moveTo(-0.13 * sc, -0.02);
-            ctx.lineTo(-0.04 * sc, 0.22 * sc);
-            ctx.lineTo(0.03 * sc, 0.10 * sc);
-            ctx.lineTo(0.11 * sc, 0.19 * sc);
-            ctx.lineTo(0.14 * sc, -0.02);
+            pt(-0.13 * sc, -0.02, true);
+            pt(-0.04 * sc, 0.22 * sc, false);
+            pt(0.03 * sc, 0.10 * sc, false);
+            pt(0.11 * sc, 0.19 * sc, false);
+            pt(0.14 * sc, -0.02, false);
           }
           ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
         } else {
-          // Grounded desert gravel pebbles / lunar regolith chips
-          ctx.fillStyle = snap.stageId === 'desert' ? '#B47B3D' : '#64748B';
-          ctx.strokeStyle = stage.surfaceOutline;
-          ctx.lineWidth = 0.02;
-          ctx.beginPath();
-          ctx.ellipse(0, 0.01, 0.11 * sc, 0.055 * sc, 0, 0, Math.PI);
+          ctx.moveTo(worldX + 0.11 * sc, gy + 0.01);
+          ctx.ellipse(worldX, gy + 0.01, 0.11 * sc, 0.055 * sc, rot, 0, Math.PI);
           ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
         }
-
-        ctx.restore();
       }
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
-  // 4. Collectibles (Coins & Red Fuel Canisters)
+  // 4. Collectibles (Coins & Red Fuel Canisters, frustum-culled)
   for (let i = 0; i < snap.collectibles.length; i++) {
     const item = snap.collectibles[i];
     if (item.collected) continue;
@@ -1048,19 +1386,19 @@ export function renderMotorcycleScene(
     drawCollectible(ctx, item, timeSec);
   }
 
-  // 5. Rear Exhaust & Dust Particles (behind bike)
+  // 5. Pooled Exhaust & Dust Particles (zero per-particle save/restore!)
   for (let i = 0; i < fx.particles.length; i++) {
     const p = fx.particles[i];
     if (!p.active) continue;
+    if (p.x < viewLeft - 1 || p.x > viewRight + 1) continue;
     const alpha = Math.max(0, 1 - p.age / p.maxAge);
-    ctx.save();
     ctx.globalAlpha = alpha * (p.kind === 'exhaust' ? 0.55 : 0.85);
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 
   // 6 & 7. Motorcycle + Rider Rendering
   const useCustomSprites =
@@ -1072,13 +1410,7 @@ export function renderMotorcycleScene(
     sprites.frontForkLeg !== null;
 
   if (useCustomSprites) {
-    const s = BIKE_BLUEPRINT_GEOM.metersPerPx;
-    const axleMidPxX = (BIKE_BLUEPRINT_GEOM.rearAxleX + BIKE_BLUEPRINT_GEOM.frontAxleX) * 0.5;
-    const axleMidPxY = (BIKE_BLUEPRINT_GEOM.rearAxleY + BIKE_BLUEPRINT_GEOM.frontAxleY) * 0.5;
-    const originX = BIKE_BLUEPRINT_GEOM.axleMidLocalX - axleMidPxX * s;
-    const originY = -BIKE_BLUEPRINT_GEOM.axleRestLocalY - axleMidPxY * s;
-
-    // 6A. Spinning Native-Artwork Rear & Front Wheels
+    // 6A. Spinning Pre-Baked Native-Artwork Rear & Front Wheels
     drawCustomSpinningWheel(
       ctx,
       sprites.wheelCanvas!,
@@ -1098,7 +1430,7 @@ export function renderMotorcycleScene(
       0.372
     );
 
-    // 6B. Articulated Rear Monoshock Coil Spring + Front Telescopic Lower Fork Leg + Rear Swingarm
+    // 6B. Articulated Rear Monoshock Coil Spring + Front Telescopic Fork + Rear Swingarm
     drawCoilSpring(
       ctx,
       snap.rearShockTopWorld.x,
@@ -1121,7 +1453,7 @@ export function renderMotorcycleScene(
       sprites.frontForkLeg!,
       forkBootWorld,
       snap.frontWheelPos,
-      s,
+      BIKE_WORLD_S,
       false
     );
 
@@ -1135,158 +1467,89 @@ export function renderMotorcycleScene(
       sprites.rearSwingarm!,
       swingarmPivotWorld,
       snap.rearWheelPos,
-      s,
+      BIKE_WORLD_S,
       true
     );
 
-    // 6C. Lossless Full-Res Motorcycle Chassis
+    // 6C. Pre-Baked GPU-Ready Motorcycle Chassis
     ctx.save();
     ctx.translate(snap.chassisPos.x, snap.chassisPos.y);
     ctx.rotate(snap.chassisAngle);
     ctx.scale(1, -1);
     ctx.drawImage(
       sprites.bikeChassisCanvas!,
-      originX,
-      originY,
-      sprites.bikeChassisCanvas!.width * s,
-      sprites.bikeChassisCanvas!.height * s
+      BIKE_ORIGIN_X,
+      BIKE_ORIGIN_Y,
+      BIKE_DRAW_W,
+      BIKE_DRAW_H
     );
 
-    // 7. Rider Character (Jamshid) — Firmly Planted on Seat Pivot with Natural Backward Acceleration Lean
-    const rs = s * RIDER_BLUEPRINT_GEOM.relativeScale;
+    // 7A. Mounted Rider (Jamshid) — Firmly Planted on Seat Pivot with Natural Backward Lean
     if (!snap.crashed) {
-      // Strictly lock hips/buttocks to the calibrated seat contact point (zero upward float)
-      const hipX = CALIBRATED_RIDER_HIP.hipLocalX;
-      const hipYUp = CALIBRATED_RIDER_HIP.hipLocalY;
-
       ctx.save();
-      ctx.translate(hipX, -hipYUp);
-      // In Y-down space, negative riderVisualLeanRad rotates CCW -> leaning BACKWARD on gas (-5°..-10°),
-      // positive rotates CW -> slight FORWARD lean on braking (+5°..+8°), strictly around the seat pivot!
+      ctx.translate(CALIBRATED_RIDER_HIP.hipLocalX, -CALIBRATED_RIDER_HIP.hipLocalY);
       ctx.rotate(RIDER_BLUEPRINT_GEOM.restPitchRad + snap.riderVisualLeanRad);
       ctx.drawImage(
         sprites.riderCanvas!,
-        -RIDER_BLUEPRINT_GEOM.hipPivotX * rs,
-        -RIDER_BLUEPRINT_GEOM.hipPivotY * rs,
-        sprites.riderCanvas!.width * rs,
-        sprites.riderCanvas!.height * rs
+        RIDER_DRAW_X,
+        RIDER_DRAW_Y,
+        RIDER_DRAW_W,
+        RIDER_DRAW_H
       );
       ctx.restore();
     }
     ctx.restore(); // End chassis local space
 
-    // 7B. Dynamic Crash / Game Over Separation — Switch to Sprawled Crashed Sprite Aligned to Slope
+    // 7B. Full Bilateral Articulated 2D Ragdoll Death Animation (11 independent Planck bodies)
     if (snap.crashed) {
-      const detached = snap.detachedRider;
-      const rx = detached && detached.active ? detached.x : snap.pelvisPos.x;
-      const ry = detached && detached.active ? detached.y : snap.pelvisPos.y;
-      const rAngle = detached && detached.active ? detached.angle : 0;
-
-      ctx.save();
-      ctx.translate(rx, ry);
-      ctx.rotate(rAngle);
-      ctx.scale(1, -1);
-
-      if (sprites.crashedRiderCanvas && sprites.crashedRiderBounds) {
-        const bounds = sprites.crashedRiderBounds;
-        // Uniform real-world scale (~1.62m full sprawled length matching Jamshid's proportions)
-        const cs = 1.62 / Math.max(1, bounds.width);
-        const drawX = -bounds.centerX * cs;
-        // Pin exact bottom opaque row (hands, belly, jeans, sneakers) flush onto ground surface
-        const drawY = SPRAWLED_RIDER_HALF_HEIGHT_M - bounds.maxY * cs;
-        ctx.drawImage(
-          sprites.crashedRiderCanvas,
-          drawX,
-          drawY,
-          sprites.crashedRiderCanvas.width * cs,
-          sprites.crashedRiderCanvas.height * cs
-        );
-      } else {
-        ctx.rotate(RIDER_BLUEPRINT_GEOM.restPitchRad);
-        ctx.drawImage(
-          sprites.riderCanvas!,
-          -RIDER_BLUEPRINT_GEOM.hipPivotX * rs,
-          -RIDER_BLUEPRINT_GEOM.hipPivotY * rs,
-          sprites.riderCanvas!.width * rs,
-          sprites.riderCanvas!.height * rs
-        );
-      }
-      ctx.restore();
+      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
     }
   } else {
-    // Seamless procedural fallback during initial ~100ms sprite decode
-    drawWheel(ctx, snap.rearWheelPos, snap.rearWheelAngle, 0.36, true);
-    drawWheel(ctx, snap.frontWheelPos, snap.frontWheelAngle, 0.36, false);
-
-    drawCoilSpring(
-      ctx,
-      snap.rearShockTopWorld.x,
-      snap.rearShockTopWorld.y,
-      snap.rearShockBottomWorld.x,
-      snap.rearShockBottomWorld.y,
-      6,
-      0.052,
-      snap.rearTravelRatio > 0.84 ? '#EF4444' : '#F97316',
-      0.026
-    );
-    drawLimbCapsule(ctx, snap.swingarmPivotWorld, snap.rearWheelPos, 0.048, '#CBD5E1', '#151B23');
-    drawCoilSpring(
-      ctx,
-      snap.tripleClampWorld.x,
-      snap.tripleClampWorld.y,
-      snap.forkCollarWorld.x,
-      snap.forkCollarWorld.y,
-      5,
-      0.045,
-      snap.frontTravelRatio > 0.84 ? '#EF4444' : '#F59E0B',
-      0.024
-    );
-    drawLimbCapsule(ctx, snap.forkCollarWorld, snap.frontWheelPos, 0.048, '#334155', '#151B23');
-
-    ctx.save();
-    ctx.translate(snap.chassisPos.x, snap.chassisPos.y);
-    ctx.rotate(snap.chassisAngle);
-    ctx.fillStyle = '#DC2626';
-    ctx.strokeStyle = '#151B23';
-    ctx.lineWidth = 0.028;
-    ctx.beginPath();
-    ctx.moveTo(-0.70, 0.24);
-    ctx.quadraticCurveTo(-0.38, 0.28, -0.04, 0.16);
-    ctx.lineTo(0.36, 0.38);
-    ctx.lineTo(0.46, 0.24);
-    ctx.lineTo(0.14, 0.05);
-    ctx.lineTo(-0.14, 0.04);
-    ctx.lineTo(-0.56, 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    // Lightweight fallback only if Readiness Gate was bypassed in headless unit tests
+    drawWheelFallback(ctx, snap.rearWheelPos, snap.rearWheelAngle, 0.36, true);
+    drawWheelFallback(ctx, snap.frontWheelPos, snap.frontWheelAngle, 0.36, false);
+    drawLimbCapsule(ctx, snap.swingarmPivotWorld, snap.rearWheelPos, 0.048, '#CBD5E1');
+    drawLimbCapsule(ctx, snap.forkCollarWorld, snap.frontWheelPos, 0.048, '#334155');
+    if (snap.crashed) {
+      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
+    }
   }
 
   ctx.restore(); // Exit world-space Y-up transform
 
   // 8. Floating World-Space Persian Arcade Score Popups (drawn upright in screen space)
+  let hasActivePopup = false;
   for (let i = 0; i < fx.popups.length; i++) {
-    const pop = fx.popups[i];
-    if (!pop.active) continue;
-    const { sx, sy } = worldToScreen(pop.x, pop.y);
-    const t = pop.age / pop.maxAge;
-    const alpha = t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3);
-    const popScale = t < 0.14 ? 0.75 + (t / 0.14) * 0.35 : 1.0;
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(sx, sy);
-    ctx.scale(popScale * pop.scale, popScale * pop.scale);
+    if (fx.popups[i].active) {
+      hasActivePopup = true;
+      break;
+    }
+  }
+  if (hasActivePopup) {
     ctx.font = '800 22px "Vazirmatn", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 4.5;
     ctx.strokeStyle = '#11161E';
     ctx.lineJoin = 'round';
-    ctx.strokeText(pop.text, 0, 0);
-    ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, 0, 0);
-    ctx.restore();
+
+    for (let i = 0; i < fx.popups.length; i++) {
+      const pop = fx.popups[i];
+      if (!pop.active) continue;
+      const sx = anchorScreenX + (pop.x - camera.x) * camera.zoom;
+      const sy = anchorScreenY - (pop.y - camera.y) * camera.zoom;
+      const t = pop.age / pop.maxAge;
+      const alpha = t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3);
+      const popScale = t < 0.14 ? 0.75 + (t / 0.14) * 0.35 : 1.0;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(sx, sy);
+      ctx.scale(popScale * pop.scale, popScale * pop.scale);
+      ctx.strokeText(pop.text, 0, 0);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, 0, 0);
+      ctx.restore();
+    }
   }
 }

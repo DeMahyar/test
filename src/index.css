@@ -11,7 +11,7 @@
   input,
   select,
   textarea {
-    font-family: 'Vazirmatn', sans-serif !important;
+    font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
   }
 
   body {
@@ -24,7 +24,7 @@
   .font-latin,
   .font-display,
   .font-mono {
-    font-family: 'Vazirmatn', sans-serif !important;
+    font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
   }
 
   .font-mono {
@@ -34,7 +34,7 @@
 
 /* Arcade HUD typography & tactile controls */
 .arcade-stroke {
-  font-family: 'Vazirmatn', sans-serif !important;
+  font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
   text-shadow:
     -2px -2px 0 #11161e,
     2px -2px 0 #11161e,
@@ -44,7 +44,7 @@
 }
 
 .arcade-stroke-sm {
-  font-family: 'Vazirmatn', sans-serif !important;
+  font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
   text-shadow:
     -1.5px -1.5px 0 #11161e,
     1.5px -1.5px 0 #11161e,

@@ -1,7 +1,9 @@
 import { DEFAULT_PHYSICS_CONFIG, type PhysicsConfig } from './types';
 import { formatPersianDecimal, formatPersianNumber } from '../utils/persian';
+import { APP_STRINGS } from '../i18n/strings';
 
 export type StageId = 'countryside' | 'desert' | 'moon';
+export type PlayableStageId = 'countryside' | 'desert';
 
 export type UpgradeKey = 'engine' | 'suspension' | 'tires' | 'balance';
 
@@ -16,6 +18,9 @@ export interface StageDefinition {
   id: StageId;
   name: string;
   tagline: string;
+  surfaceBadge: string;
+  difficultyLabel: string;
+  previewImageUrl?: string;
   gravity: number; // m/s^2
   gripMultiplier: number; // scales tire friction
   hillScale: number; // amplitude multiplier
@@ -34,11 +39,19 @@ export interface StageDefinition {
   isSpace: boolean;
 }
 
+export const ROAD_PREVIEW_IMAGES: Record<PlayableStageId, string> = {
+  countryside: '/src/assets/images/road_chalus_preview_1796557327450.jpg',
+  desert: '/src/assets/images/road_lut_preview_1796557329764.jpg',
+};
+
 export const STAGES: Record<StageId, StageDefinition> = {
   countryside: {
     id: 'countryside',
-    name: 'جاده چالوس',
-    tagline: 'تپه‌های سرسبز و پیچ‌درپیچ، چسبندگی متعادل برای اوج‌گیری',
+    name: APP_STRINGS.roads.chalus.name,
+    tagline: APP_STRINGS.roads.chalus.tagline,
+    surfaceBadge: APP_STRINGS.roads.chalus.surfaceBadge,
+    difficultyLabel: APP_STRINGS.roads.chalus.difficultyLabel,
+    previewImageUrl: ROAD_PREVIEW_IMAGES.countryside,
     gravity: 9.81,
     gripMultiplier: 1.0,
     hillScale: 1.0,
@@ -58,8 +71,11 @@ export const STAGES: Record<StageId, StageDefinition> = {
   },
   desert: {
     id: 'desert',
-    name: 'کویر مرکزی',
-    tagline: 'تپه‌های شنی شیب‌دار، شن‌های نرم و پرش‌های هیجان‌انگیز',
+    name: APP_STRINGS.roads.lut.name,
+    tagline: APP_STRINGS.roads.lut.tagline,
+    surfaceBadge: APP_STRINGS.roads.lut.surfaceBadge,
+    difficultyLabel: APP_STRINGS.roads.lut.difficultyLabel,
+    previewImageUrl: ROAD_PREVIEW_IMAGES.desert,
     gravity: 9.81,
     gripMultiplier: 0.84,
     hillScale: 1.24,
@@ -77,11 +93,14 @@ export const STAGES: Record<StageId, StageDefinition> = {
     dustColor: '#E5BE7D',
     isSpace: false,
   },
+  // Internal legacy physics test preset only — NOT exposed in Road Selection or player UI
   moon: {
     id: 'moon',
-    name: 'مسیر ماه',
-    tagline: 'جاذبه بسیار کم، پروازهای بلند و پشتک‌های پیاپی',
-    gravity: 2.35, // Tuned lunar arcade gravity (floaty & flip-friendly without infinite orbit)
+    name: 'کم‌جاذبه',
+    tagline: 'محیط آزمایشی کم‌جاذبه',
+    surfaceBadge: 'آزمایشی',
+    difficultyLabel: 'آزمایشی',
+    gravity: 2.35,
     gripMultiplier: 0.78,
     hillScale: 1.38,
     roughnessScale: 1.32,
@@ -100,10 +119,13 @@ export const STAGES: Record<StageId, StageDefinition> = {
   },
 };
 
+/**
+ * Only the two authentic Iranian roads are selectable by the player:
+ * جاده چالوس (Chalus Road) and کویر لوت (Lut Desert).
+ */
 export const STAGE_LIST: StageDefinition[] = [
   STAGES.countryside,
   STAGES.desert,
-  STAGES.moon,
 ];
 
 export const MAX_UPGRADE_LEVEL = 10;
@@ -118,35 +140,45 @@ export interface UpgradeMeta {
 export const UPGRADE_LIST: UpgradeMeta[] = [
   {
     key: 'engine',
-    label: 'قدرت موتور',
-    shortDesc: 'افزایش گشتاور و شتاب برای فتح سربالایی‌های تند',
-    statLabel: (lvl) => `${formatPersianNumber(Math.round(320 + (lvl - 1) * 34))} نیوتن‌متر`,
+    label: APP_STRINGS.garage.upgrades.engine.label,
+    shortDesc: APP_STRINGS.garage.upgrades.engine.shortDesc,
+    statLabel: (lvl) =>
+      `${formatPersianNumber(Math.round(320 + (lvl - 1) * 34))} ${APP_STRINGS.garage.upgrades.engine.unit}`,
   },
   {
     key: 'suspension',
-    label: 'کمک‌فنر',
-    shortDesc: 'جذب ضربه بهتر و فرود نرم‌تر پس از پرش‌ها',
-    statLabel: (lvl) => `نرمی ${formatPersianDecimal(0.48 + (lvl - 1) * 0.04, 2)}`,
+    label: APP_STRINGS.garage.upgrades.suspension.label,
+    shortDesc: APP_STRINGS.garage.upgrades.suspension.shortDesc,
+    statLabel: (lvl) =>
+      `${APP_STRINGS.garage.upgrades.suspension.unitPrefix} ${formatPersianDecimal(0.48 + (lvl - 1) * 0.04, 2)}`,
   },
   {
     key: 'tires',
-    label: 'لاستیک و چسبندگی',
-    shortDesc: 'افزایش اصطکاک آج لاستیک روی خاک، شن و شیب‌ها',
-    statLabel: (lvl) => `اصطکاک ${formatPersianDecimal(1.55 + (lvl - 1) * 0.14, 2)}`,
+    label: APP_STRINGS.garage.upgrades.tires.label,
+    shortDesc: APP_STRINGS.garage.upgrades.tires.shortDesc,
+    statLabel: (lvl) =>
+      `${APP_STRINGS.garage.upgrades.tires.unitPrefix} ${formatPersianDecimal(1.55 + (lvl - 1) * 0.14, 2)}`,
   },
   {
     key: 'balance',
-    label: 'تعادل و شاسی',
-    shortDesc: 'کنترل دقیق‌تر تعادل موتور در هوا و چرخش سریع‌تر برای پشتک',
-    statLabel: (lvl) => `تعادل ${formatPersianNumber(Math.round(185 + (lvl - 1) * 26))}`,
+    label: APP_STRINGS.garage.upgrades.balance.label,
+    shortDesc: APP_STRINGS.garage.upgrades.balance.shortDesc,
+    statLabel: (lvl) =>
+      `${APP_STRINGS.garage.upgrades.balance.unitPrefix} ${formatPersianNumber(Math.round(185 + (lvl - 1) * 26))}`,
   },
 ];
 
+/**
+ * Rebalanced upgrade coin curve tailored to the unified economy:
+ * - Every road coin = 5 coins
+ * - Every sustained wheelie = 20 coins
+ * Typical early run (~150-220m) earns ~100-180 coins, making Level 2 achievable
+ * right away while higher tiers provide a rewarding progression curve.
+ */
 export function getUpgradeCost(currentLevel: number): number {
   if (currentLevel >= MAX_UPGRADE_LEVEL) return 0;
-  // Escalating arcade coin curve: 350, 750, 1300, 2100, 3200, 4600, 6400, 8800, 12000
-  const table = [0, 350, 750, 1300, 2100, 3200, 4600, 6400, 8800, 12000];
-  return table[currentLevel] ?? 15000;
+  const table = [0, 120, 220, 360, 540, 780, 1080, 1450, 1900, 2450];
+  return table[currentLevel] ?? 2900;
 }
 
 /**
@@ -157,50 +189,47 @@ export function buildArcadePhysicsConfig(
   stageId: StageId,
   baseOverride?: Partial<PhysicsConfig>
 ): PhysicsConfig {
-  const stage = STAGES[stageId];
+  const stage = STAGES[stageId] ?? STAGES.countryside;
   const eng = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, upgrades.engine)) - 1;
   const sus = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, upgrades.suspension)) - 1;
   const tir = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, upgrades.tires)) - 1;
   const bal = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, upgrades.balance)) - 1;
 
-  // Slightly soften springs on Moon so low-gravity bounce feels plush and controllable
   const gravSpringFactor = stage.isSpace ? 0.72 : 1.0;
 
   return {
     ...DEFAULT_PHYSICS_CONFIG,
-    chassisMass: 74,
-    // Center CoM slightly toward the rear/middle (never front-heavy) so jumps don't nose-dive
-    comOffsetX: -0.055 - bal * 0.002,
-    comOffsetY: -0.11 - bal * 0.006,
+    chassisMass: 80,
+    comOffsetX: 0.05 - bal * 0.002,
+    comOffsetY: -0.15 - bal * 0.004,
     gravity: stage.gravity,
 
-    frontForkFreq: (4.3 + sus * 0.18) * gravSpringFactor,
-    frontForkDamping: Math.min(0.92, 0.48 + sus * 0.042),
+    frontForkFreq: (4.3 + sus * 0.16) * gravSpringFactor,
+    frontForkDamping: Math.min(0.90, 0.56 + sus * 0.034),
     frontForkTravel: 0.30 + sus * 0.006,
     forkRakeDeg: 26,
 
-    rearShockFreq: (4.7 + sus * 0.19) * gravSpringFactor,
-    rearShockDamping: Math.min(0.94, 0.50 + sus * 0.042),
+    rearShockFreq: (4.7 + sus * 0.17) * gravSpringFactor,
+    rearShockDamping: Math.min(0.92, 0.58 + sus * 0.034),
     rearSwingarmLimitDeg: 27,
 
-    wheelFriction: (1.55 + tir * 0.14) * stage.gripMultiplier,
-    rearMotorTorque: 320 + eng * 34,
-    maxWheelSpeed: 42 + eng * 3.4,
-    wheelAngularDamping: Math.max(0.22, 0.48 - eng * 0.025),
+    wheelFriction: (1.68 + tir * 0.14) * stage.gripMultiplier,
+    rearMotorTorque: 330 + eng * 34,
+    maxWheelSpeed: 43 + eng * 3.4,
+    wheelAngularDamping: Math.max(0.20, 0.44 - eng * 0.024),
 
-    riderTotalMass: 68,
-    seatSpringFreq: (3.8 + sus * 0.12) * gravSpringFactor,
-    seatSpringDamping: Math.min(0.88, 0.52 + sus * 0.032),
-    // Connect Balance upgrade directly to mid-air pitch torque strength for smooth 360° flips
+    riderTotalMass: 48,
+    seatSpringFreq: (4.0 + sus * 0.12) * gravSpringFactor,
+    seatSpringDamping: Math.min(0.88, 0.58 + sus * 0.03),
     leanTorque: 185 + bal * 26,
-    maxLeanDeg: 34,
+    maxLeanDeg: 28,
     ...baseOverride,
   };
 }
 
 export interface SaveGameData {
   coins: number;
-  selectedStage: StageId;
+  selectedStage: PlayableStageId;
   upgrades: UpgradeLevels;
   bestDistance: Record<StageId, number>;
   soundMuted: boolean;
@@ -209,7 +238,7 @@ export interface SaveGameData {
 const STORAGE_KEY = 'hill_moto_climb_save_v1';
 
 export const DEFAULT_SAVE_DATA: SaveGameData = {
-  coins: 500, // Enough for an early taste of the garage after 1 quick run or immediately!
+  coins: 150, // Allows trying the first Garage upgrade right away without inflating economy
   selectedStage: 'countryside',
   upgrades: {
     engine: 1,
@@ -235,16 +264,23 @@ export function loadSaveData(): SaveGameData {
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SAVE_DATA, upgrades: { ...DEFAULT_SAVE_DATA.upgrades }, bestDistance: { ...DEFAULT_SAVE_DATA.bestDistance } };
-    const parsed = JSON.parse(raw) as Partial<SaveGameData>;
+    if (!raw) {
+      return {
+        ...DEFAULT_SAVE_DATA,
+        upgrades: { ...DEFAULT_SAVE_DATA.upgrades },
+        bestDistance: { ...DEFAULT_SAVE_DATA.bestDistance },
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<SaveGameData> & { selectedStage?: string };
+    // Safely migrate legacy 'moon' selections to 'countryside' (جاده چالوس)
+    const safeStage: PlayableStageId =
+      parsed.selectedStage === 'desert' ? 'desert' : 'countryside';
     return {
-      coins: typeof parsed.coins === 'number' && Number.isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : DEFAULT_SAVE_DATA.coins,
-      selectedStage:
-        parsed.selectedStage === 'countryside' ||
-        parsed.selectedStage === 'desert' ||
-        parsed.selectedStage === 'moon'
-          ? parsed.selectedStage
-          : 'countryside',
+      coins:
+        typeof parsed.coins === 'number' && Number.isFinite(parsed.coins)
+          ? Math.max(0, Math.floor(parsed.coins))
+          : DEFAULT_SAVE_DATA.coins,
+      selectedStage: safeStage,
       upgrades: {
         engine: clampLevel(parsed.upgrades?.engine),
         suspension: clampLevel(parsed.upgrades?.suspension),
@@ -254,7 +290,7 @@ export function loadSaveData(): SaveGameData {
       bestDistance: {
         countryside: Math.max(0, Math.floor(parsed.bestDistance?.countryside ?? 0)),
         desert: Math.max(0, Math.floor(parsed.bestDistance?.desert ?? 0)),
-        moon: Math.max(0, Math.floor(parsed.bestDistance?.moon ?? 0)),
+        moon: 0,
       },
       soundMuted: Boolean(parsed.soundMuted),
     };

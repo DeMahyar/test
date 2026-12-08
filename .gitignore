@@ -1,4 +1,5 @@
 node_modules/
+package-lock.json
 build/
 dist/
 coverage/
@@ -6,9 +7,13 @@ coverage/
 *.log
 .env*
 !.env.example
+.aistudio/
+*.zip
 android/
 *.apk
 *.aab
 *.keystore
 *.jks
-
+myket-release-keystore/
+myket-assets/
+release-artifacts/

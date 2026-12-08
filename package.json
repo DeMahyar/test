@@ -4,21 +4,24 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "android:prepare": "npm run build && (test -d android || npx cap add android) && node scripts/configure-android.mjs && npx cap sync android",
-    "android:sync": "npm run build && node scripts/configure-android.mjs && npx cap sync android",
+    "android:prepare": "npm run build && (test -d android || npx cap add android) && node scripts/configure-android.mjs && npx cap sync android && node scripts/configure-android.mjs --prune-only",
+    "android:sync": "npm run build && node scripts/configure-android.mjs && npx cap sync android && node scripts/configure-android.mjs --prune-only",
     "android:apk": "npm run android:prepare && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7",
     "@capacitor/cli": "^7",
     "@capacitor/core": "^7",
-    "@google/genai": "^2.4.0",
+    "@fontsource-variable/vazirmatn": "^5.3.1",
+    "@google/genai": "^3.7.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
@@ -29,9 +32,11 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "sharp": "^0.35.6",
-    "vite": "^8.3.0"
+    "vite": "^8.3.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -39,7 +44,6 @@
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

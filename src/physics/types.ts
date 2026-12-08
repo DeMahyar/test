@@ -71,6 +71,7 @@ export interface ControlInput {
 
 export interface GameEvent {
   type: 'coin' | 'fuel' | 'stunt' | 'landing' | 'driverDown';
+  stuntKind?: 'wheelie' | 'flip' | 'airtime';
   x: number;
   y: number;
   label?: string;
@@ -91,6 +92,7 @@ export interface TelemetrySnapshot {
   combinedComLocalX: number;
   airTimeSec: number;
   flipsCount: number;
+  wheeliesCount: number;
   distanceM: number;
   maxDistanceM: number;
   fuelPct: number; // 0..100
@@ -148,30 +150,30 @@ export const TRACKS: TrackMeta[] = [
 ];
 
 export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
-  chassisMass: 74,
-  comOffsetX: 0.03,
-  comOffsetY: -0.11,
+  chassisMass: 80,
+  comOffsetX: 0.05,
+  comOffsetY: -0.15,
   gravity: 9.81,
 
   frontForkFreq: 4.3,
-  frontForkDamping: 0.52,
+  frontForkDamping: 0.56,
   frontForkTravel: 0.30,
   forkRakeDeg: 26,
 
   rearShockFreq: 4.7,
-  rearShockDamping: 0.54,
+  rearShockDamping: 0.58,
   rearSwingarmLimitDeg: 27,
 
-  wheelFriction: 1.65,
+  wheelFriction: 1.72,
   rearMotorTorque: 340,
   maxWheelSpeed: 44,
-  wheelAngularDamping: 0.45,
+  wheelAngularDamping: 0.42,
 
-  riderTotalMass: 68,
-  seatSpringFreq: 3.8,
-  seatSpringDamping: 0.54,
-  leanTorque: 175,
-  maxLeanDeg: 34,
+  riderTotalMass: 48,
+  seatSpringFreq: 4.0,
+  seatSpringDamping: 0.58,
+  leanTorque: 185,
+  maxLeanDeg: 28,
 };
 
 export const PHYSICS_PRESETS: Record<PresetId, { label: string; description: string; config: PhysicsConfig }> = {

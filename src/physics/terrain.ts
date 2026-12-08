@@ -237,11 +237,8 @@ export class EndlessTerrainStream {
     }
   }
 
-  private pickCoinValue(x: number): number {
-    const r = seededHash(x * 3.17);
-    if (x > 600 && r > 0.72) return 500;
-    if (x > 280 && r > 0.58) return 100;
-    if (x > 90 && r > 0.45) return 25;
+  private pickCoinValue(_x: number): number {
+    // Rebalanced economy: every road coin pickup is worth exactly 5 coins
     return 5;
   }
 }

@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Myket Release
 
 on:
   push:
@@ -10,21 +10,26 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: 'APK build variant to generate'
+        description: 'Build variant to generate'
         required: true
-        default: 'debug'
+        default: 'both'
         type: choice
         options:
           - debug
           - release
           - both
+      version_name:
+        description: 'Optional override for versionName (e.g. 1.0.0)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   build-apk:
-    name: Build Hill Moto Climb APK
+    name: Build Jamshid Motori APK & AAB
     runs-on: ubuntu-latest
 
     steps:
@@ -63,15 +68,15 @@ jobs:
       - name: Install Node dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
 
-      - name: Run TypeScript check & physics tests
+      - name: Run TypeScript check & unit tests
         run: |
           npm run lint
-          npx --yes tsx --test src/physics/physics.test.ts
+          npx --yes tsx --test src/physics/physics.test.ts src/physics/economy.test.ts src/physics/interpolation.test.ts src/physics/deathAnimation.test.ts src/physics/riderMotion.test.ts src/physics/motorcyclePhysics.scenarios.test.ts src/game/dialogueSystem.test.ts src/utils/persian.test.ts src/utils/responsiveLayout.test.ts
 
       - name: Build web bundle (dist/)
         run: npm run build
@@ -83,12 +88,15 @@ jobs:
           fi
           node scripts/configure-android.mjs
           npx cap sync android
+          node scripts/configure-android.mjs --prune-only
 
       - name: Resolve app version metadata
         id: version
         run: |
           VERSION_CODE="${{ github.run_number }}"
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          if [ -n "${{ inputs.version_name }}" ]; then
+            VERSION_NAME="${{ inputs.version_name }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
             VERSION_NAME="1.0.${{ github.run_number }}"
@@ -105,10 +113,10 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../hill-moto-climb-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "../jamshid-motori-debug-v${APP_VERSION_NAME}.apk"
 
-      - name: Build Release APK (signed when keystore secrets are configured)
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both') || startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build & Verify Myket Signed Release (APK + AAB)
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
           APP_VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -117,29 +125,55 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
-            export ANDROID_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
-          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+          export ANDROID_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk ../hill-moto-climb-release.apk
-          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk ../hill-moto-climb-release-unsigned.apk
+          ./gradlew assembleRelease bundleRelease --no-daemon
+
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          RELEASE_AAB="app/build/outputs/bundle/release/app-release.aab"
+
+          if [ ! -f "$RELEASE_APK" ] || [ ! -f "$RELEASE_AAB" ]; then
+            echo "Signed Myket release APK or AAB missing!" >&2
+            ls -la app/build/outputs/apk/release/ app/build/outputs/bundle/release/ || true
+            exit 1
           fi
 
-      - name: Upload APK artifact(s)
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            echo "Verifying APK signature with $APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK"
+          fi
+
+          cp "$RELEASE_APK" "../jamshid-motori-myket-release-v${APP_VERSION_NAME}.apk"
+          cp "$RELEASE_AAB" "../jamshid-motori-myket-release-v${APP_VERSION_NAME}.aab"
+
+      - name: Upload Debug APK artifact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' || inputs.build_type == 'both' }}
         uses: actions/upload-artifact@v4
         with:
-          name: hill-moto-climb-apk-v${{ steps.version.outputs.name }}
-          path: hill-moto-climb-*.apk
+          name: jamshid-motori-debug-v${{ steps.version.outputs.name }}
+          path: jamshid-motori-debug-*.apk
           retention-days: 30
 
-      - name: Attach APK to GitHub Release (on v* tags)
+      - name: Upload Myket Release artifacts (Signed APK, AAB & 512px Store Icon)
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_type == 'release' || inputs.build_type == 'both') && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jamshid-motori-myket-release-v${{ steps.version.outputs.name }}
+          path: |
+            jamshid-motori-myket-release-*.apk
+            jamshid-motori-myket-release-*.aab
+            myket-assets/myket-icon-512.png
+          retention-days: 90
+
+      - name: Attach builds to GitHub Release (on v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: hill-moto-climb-*.apk
+          files: |
+            jamshid-motori-*.apk
+            jamshid-motori-*.aab
+            myket-assets/myket-icon-512.png
           generate_release_notes: true

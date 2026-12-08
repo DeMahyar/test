@@ -20,10 +20,15 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          const srcImages = path.resolve(__dirname, 'src/assets/images');
+          const distImages = path.resolve(distDir, 'src/assets/images');
+          if (fs.existsSync(distDir) && fs.existsSync(srcImages)) {
+            fs.mkdirSync(distImages, {recursive: true});
+            for (const file of fs.readdirSync(srcImages)) {
+              if (file.startsWith('road_')) {
+                fs.copyFileSync(path.join(srcImages, file), path.join(distImages, file));
+              }
+            }
           }
         },
       },

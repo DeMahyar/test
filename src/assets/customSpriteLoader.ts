@@ -1,123 +1,99 @@
+/**
+ * Runtime Sprite Bundle backed by `GameAssetManager` and pre-baked WebP assets.
+ *
+ * Eliminates all main-thread BFS flood-fill / 2400px canvas processing during startup.
+ * Exposes pre-decoded `ImageBitmap | HTMLImageElement` sources for:
+ * - Gameplay critical motorcycle & seated rider layers
+ * - Garage showcase combined sprite
+ * - 19 articulated Jamshid ragdoll body parts (pre-shaded far-side limbs)
+ */
+
+import {
+  BAKED_MANIFEST,
+  getSharedAssetManager,
+  type DrawableAssetSource,
+} from './assetManager';
 import {
   BIKE_BLUEPRINT_GEOM,
   RIDER_BLUEPRINT_GEOM,
-  computeOpaqueBounds,
-  removeWhiteBackgroundFloodFill,
-  separateBikeLayers,
-  type OpaqueBounds,
-  type SeparatedSuspensionLink,
 } from './customSpriteProcessor';
 
 export const CUSTOM_ASSET_URLS = {
-  motorcycle: '/assets/aistudio/Generated_Image_December_01__2026_-_9_48PM_4df85f01.jpg',
-  combinedRef: '/assets/aistudio/Generated_Image_December_01__2026_-_9_45PM_8658cb1c.jpg',
-  rider: '/assets/aistudio/Generated_Image_December_01__2026_-_9_41PM_98317c74.jpg',
-  crashedRider: '/assets/aistudio/Generated_Image_December_02__2026_-_1_10AM_e5cc16ef.jpg',
+  motorcycle: BAKED_MANIFEST.moto.bikeChassis.url,
+  wheel: BAKED_MANIFEST.moto.wheel.url,
+  rearSwingarm: BAKED_MANIFEST.moto.rearSwingarm.url,
+  frontForkLeg: BAKED_MANIFEST.moto.frontForkLeg.url,
+  rider: BAKED_MANIFEST.moto.riderSeated.url,
+  combinedRef: BAKED_MANIFEST.garage.combinedShowcase.url,
 } as const;
 
 export interface SuspensionLinkCanvas {
-  canvas: HTMLCanvasElement;
+  canvas: DrawableAssetSource;
   pivotX: number;
   pivotY: number;
   axleX: number;
   axleY: number;
   lengthPx: number;
+  /** Scale factor applied relative to native 2400x1790 blueprint pixels. */
+  scaleFactor: number;
+}
+
+export interface RagdollPartSprite {
+  source: DrawableAssetSource;
+  width: number;
+  height: number;
+  nativeWidth: number;
+  nativeHeight: number;
 }
 
 export interface CustomMotoSpriteBundle {
   ready: boolean;
+  ragdollReady: boolean;
+  showcaseReady: boolean;
   error: string | null;
-  bikeChassisCanvas: HTMLCanvasElement | null;
-  wheelCanvas: HTMLCanvasElement | null;
+  bikeChassisCanvas: DrawableAssetSource | null;
+  wheelCanvas: DrawableAssetSource | null;
   wheelCenterPx: number;
   wheelRadiusPx: number;
   rearSwingarm: SuspensionLinkCanvas | null;
   frontForkLeg: SuspensionLinkCanvas | null;
-  riderCanvas: HTMLCanvasElement | null;
-  crashedRiderCanvas: HTMLCanvasElement | null;
-  crashedRiderBounds: OpaqueBounds | null;
-  combinedShowcaseCanvas: HTMLCanvasElement | null;
+  riderCanvas: DrawableAssetSource | null;
+  combinedShowcaseCanvas: DrawableAssetSource | null;
+  ragdollParts: Record<string, RagdollPartSprite | null>;
   subscribe: (listener: () => void) => () => void;
-}
-
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Failed to load asset: ${url}`));
-    img.src = url;
-  });
-}
-
-function imageToRgba(img: HTMLImageElement): {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  imageData: ImageData;
-} {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.naturalWidth;
-  canvas.height = img.naturalHeight;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('Unable to acquire 2D canvas context');
-  ctx.drawImage(img, 0, 0);
-  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  return { canvas, ctx, imageData };
-}
-
-function bufferToCanvas(rgba: Uint8ClampedArray, width: number, height: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Unable to acquire 2D canvas context');
-  const imageData = ctx.createImageData(width, height);
-  imageData.data.set(rgba);
-  ctx.putImageData(imageData, 0, 0);
-  return canvas;
-}
-
-function linkToCanvas(link: SeparatedSuspensionLink): SuspensionLinkCanvas {
-  return {
-    canvas: bufferToCanvas(link.rgba, link.width, link.height),
-    pivotX: link.pivotX,
-    pivotY: link.pivotY,
-    axleX: link.axleX,
-    axleY: link.axleY,
-    lengthPx: link.lengthPx,
-  };
 }
 
 let sharedBundle: CustomMotoSpriteBundle | null = null;
 
-/**
- * Loads and processes all full-resolution assets once via an offscreen HTML5 Canvas pipeline:
- * - Rider (seated): border-starting BFS flood-fill ONLY (preserves white eyes, undershirt, sneakers)
- * - Crashed Rider (sprawled): border-starting BFS flood-fill ONLY (preserves white undershirt & sneakers)
- * - Motorcycle: border-starting BFS + enclosed spoke/frame gap removal + clean wheel & suspension separation
- * - Combined reference: border-starting BFS + spoke/frame gap removal for crisp Garage showcase
- */
 export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
   if (sharedBundle) return sharedBundle;
 
+  const manager = getSharedAssetManager();
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const fn of listeners) fn();
   };
 
+  const m = BAKED_MANIFEST;
+  const ragdollParts: Record<string, RagdollPartSprite | null> = {};
+  for (const key of Object.keys(m.ragdollParts)) {
+    ragdollParts[key] = null;
+  }
+
   const bundle: CustomMotoSpriteBundle = {
     ready: false,
+    ragdollReady: false,
+    showcaseReady: false,
     error: null,
     bikeChassisCanvas: null,
     wheelCanvas: null,
-    wheelCenterPx: 0,
-    wheelRadiusPx: BIKE_BLUEPRINT_GEOM.wheelRadiusPx,
+    wheelCenterPx: m.bikeBlueprint.wheelCenterPx,
+    wheelRadiusPx: m.bikeBlueprint.wheelRadiusPx,
     rearSwingarm: null,
     frontForkLeg: null,
     riderCanvas: null,
-    crashedRiderCanvas: null,
-    crashedRiderBounds: null,
     combinedShowcaseCanvas: null,
+    ragdollParts,
     subscribe(listener: () => void) {
       listeners.add(listener);
       if (bundle.ready) listener();
@@ -127,136 +103,110 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
     },
   };
 
+  const syncFromCache = () => {
+    const chassis = manager.getSource(m.moto.bikeChassis.url);
+    const wheel = manager.getSource(m.moto.wheel.url);
+    const rider = manager.getSource(m.moto.riderSeated.url);
+    const rearSrc = manager.getSource(m.moto.rearSwingarm.url);
+    const frontSrc = manager.getSource(m.moto.frontForkLeg.url);
+
+    bundle.bikeChassisCanvas = chassis;
+    bundle.wheelCanvas = wheel;
+    bundle.riderCanvas = rider;
+
+    if (rearSrc && !bundle.rearSwingarm) {
+      bundle.rearSwingarm = {
+        canvas: rearSrc,
+        pivotX: m.moto.rearSwingarm.pivotX,
+        pivotY: m.moto.rearSwingarm.pivotY,
+        axleX: m.moto.rearSwingarm.axleX,
+        axleY: m.moto.rearSwingarm.axleY,
+        lengthPx: m.moto.rearSwingarm.lengthPx,
+        scaleFactor: m.moto.rearSwingarm.scaleFactor,
+      };
+    } else if (!rearSrc) {
+      bundle.rearSwingarm = null;
+    }
+
+    if (frontSrc && !bundle.frontForkLeg) {
+      bundle.frontForkLeg = {
+        canvas: frontSrc,
+        pivotX: m.moto.frontForkLeg.pivotX,
+        pivotY: m.moto.frontForkLeg.pivotY,
+        axleX: m.moto.frontForkLeg.axleX,
+        axleY: m.moto.frontForkLeg.axleY,
+        lengthPx: m.moto.frontForkLeg.lengthPx,
+        scaleFactor: m.moto.frontForkLeg.scaleFactor,
+      };
+    } else if (!frontSrc) {
+      bundle.frontForkLeg = null;
+    }
+
+    bundle.ready =
+      chassis !== null &&
+      wheel !== null &&
+      rider !== null &&
+      bundle.rearSwingarm !== null &&
+      bundle.frontForkLeg !== null;
+
+    const showcase = manager.getSource(m.garage.combinedShowcase.url);
+    bundle.combinedShowcaseCanvas = showcase;
+    bundle.showcaseReady = showcase !== null;
+
+    let allRag = true;
+    for (const [slotId, meta] of Object.entries(m.ragdollParts)) {
+      const src = manager.getSource(meta.url);
+      if (src) {
+        bundle.ragdollParts[slotId] = {
+          source: src,
+          width: meta.width,
+          height: meta.height,
+          nativeWidth: meta.nativeWidth,
+          nativeHeight: meta.nativeHeight,
+        };
+      } else {
+        bundle.ragdollParts[slotId] = null;
+        allRag = false;
+      }
+    }
+    bundle.ragdollReady = allRag;
+
+    const gpStatus = manager.getGroupStatus('gameplayCritical');
+    if (gpStatus.error) {
+      bundle.error = gpStatus.error;
+    }
+  };
+
   sharedBundle = bundle;
 
+  manager.subscribe(() => {
+    const prevReady = bundle.ready;
+    const prevShowcase = bundle.showcaseReady;
+    const prevRag = bundle.ragdollReady;
+    syncFromCache();
+    if (
+      bundle.ready !== prevReady ||
+      bundle.showcaseReady !== prevShowcase ||
+      bundle.ragdollReady !== prevRag
+    ) {
+      notify();
+    }
+  });
+
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    Promise.all([
-      loadImage(CUSTOM_ASSET_URLS.motorcycle),
-      loadImage(CUSTOM_ASSET_URLS.rider),
-      loadImage(CUSTOM_ASSET_URLS.combinedRef),
-      loadImage(CUSTOM_ASSET_URLS.crashedRider),
-    ])
-      .then(([bikeImg, riderImg, combinedImg, crashedImg]) => {
-        // 1. Seated Rider sprite: full native 2400x1792, STRICT border-starting BFS
-        const riderBuf = imageToRgba(riderImg);
-        removeWhiteBackgroundFloodFill(
-          riderBuf.imageData.data,
-          riderBuf.canvas.width,
-          riderBuf.canvas.height,
-          {
-            bgThreshold: 232,
-            maxChroma: 26,
-            removeEnclosedWhitePockets: false,
-            defringePasses: 2,
-          }
-        );
-        riderBuf.ctx.putImageData(riderBuf.imageData, 0, 0);
-        bundle.riderCanvas = riderBuf.canvas;
-
-        // 1B. Sprawled / Crashed Rider sprite: full native 2400x1792, STRICT border-starting BFS
-        //     keeping white undershirt hem & white sneakers 100% opaque with zero halos!
-        const crashedBuf = imageToRgba(crashedImg);
-        removeWhiteBackgroundFloodFill(
-          crashedBuf.imageData.data,
-          crashedBuf.canvas.width,
-          crashedBuf.canvas.height,
-          {
-            bgThreshold: 232,
-            maxChroma: 26,
-            removeEnclosedWhitePockets: false,
-            defringePasses: 2,
-          }
-        );
-        crashedBuf.ctx.putImageData(crashedBuf.imageData, 0, 0);
-        bundle.crashedRiderCanvas = crashedBuf.canvas;
-        bundle.crashedRiderBounds = computeOpaqueBounds(
-          crashedBuf.imageData.data,
-          crashedBuf.canvas.width,
-          crashedBuf.canvas.height
-        );
-
-        // 2. Motorcycle sprite: full native 2400x1790, BFS + enclosed spoke/frame pockets + wheel/link separation
-        const bikeBuf = imageToRgba(bikeImg);
-        removeWhiteBackgroundFloodFill(
-          bikeBuf.imageData.data,
-          bikeBuf.canvas.width,
-          bikeBuf.canvas.height,
-          {
-            bgThreshold: 232,
-            maxChroma: 26,
-            removeEnclosedWhitePockets: true,
-            enclosedPocketThreshold: 240,
-            defringePasses: 2,
-          }
-        );
-        const separated = separateBikeLayers(
-          bikeBuf.imageData.data,
-          bikeBuf.canvas.width,
-          bikeBuf.canvas.height,
-          BIKE_BLUEPRINT_GEOM
-        );
-        bundle.bikeChassisCanvas = bufferToCanvas(
-          separated.chassisRgba,
-          bikeBuf.canvas.width,
-          bikeBuf.canvas.height
-        );
-        bundle.wheelCanvas = bufferToCanvas(
-          separated.wheel.rgba,
-          separated.wheel.size,
-          separated.wheel.size
-        );
-        bundle.wheelCenterPx = separated.wheel.center;
-        bundle.wheelRadiusPx = separated.wheel.radiusPx;
-        bundle.rearSwingarm = linkToCanvas(separated.rearSwingarm);
-        bundle.frontForkLeg = linkToCanvas(separated.frontForkLeg);
-
-        // 3. Combined showcase sprite for Garage menu
-        const combBuf = imageToRgba(combinedImg);
-        removeWhiteBackgroundFloodFill(
-          combBuf.imageData.data,
-          combBuf.canvas.width,
-          combBuf.canvas.height,
-          {
-            bgThreshold: 232,
-            maxChroma: 26,
-            removeEnclosedWhitePockets: false,
-            defringePasses: 2,
-          }
-        );
-        const cw = combBuf.canvas.width;
-        const ch = combBuf.canvas.height;
-        const cd = combBuf.imageData.data;
-        const rearR2 = (BIKE_BLUEPRINT_GEOM.wheelRadiusPx - 36) ** 2;
-        const frontR2 = (BIKE_BLUEPRINT_GEOM.wheelRadiusPx - 36) ** 2;
-        for (let y = 700; y < ch; y++) {
-          for (let x = 0; x < cw; x++) {
-            const dr2 =
-              (x - BIKE_BLUEPRINT_GEOM.rearAxleX) ** 2 +
-              (y - BIKE_BLUEPRINT_GEOM.rearAxleY) ** 2;
-            const df2 =
-              (x - BIKE_BLUEPRINT_GEOM.frontAxleX) ** 2 +
-              (y - BIKE_BLUEPRINT_GEOM.frontAxleY) ** 2;
-            const inWheelSpokes = y >= 1120 && (dr2 <= rearR2 || df2 <= frontR2);
-            const inHandlebarCableLoop = x >= 1340 && x <= 1560 && y >= 720 && y <= 880;
-            const inLowerFrameGap = x >= 820 && x <= 1040 && y >= 1220 && y <= 1480;
-            if (inWheelSpokes || inHandlebarCableLoop || inLowerFrameGap) {
-              const p = (y * cw + x) * 4;
-              if (cd[p] >= 232 && cd[p + 1] >= 232 && cd[p + 2] >= 232) {
-                cd[p + 3] = 0;
-              }
-            }
-          }
-        }
-        combBuf.ctx.putImageData(combBuf.imageData, 0, 0);
-        bundle.combinedShowcaseCanvas = combBuf.canvas;
-
-        bundle.ready = true;
+    syncFromCache();
+    if (!manager.isSceneReady('gameplay')) {
+      void manager.ensureSceneReady('gameplay').then(() => {
+        syncFromCache();
         notify();
-      })
-      .catch((err) => {
+        manager.preloadGroupInBackground('gameplaySecondary', 60);
+      }).catch((err) => {
         bundle.error = err instanceof Error ? err.message : String(err);
         notify();
       });
+    } else {
+      manager.preloadGroupInBackground('gameplaySecondary', 40);
+    }
   }
 
   return bundle;

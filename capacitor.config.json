@@ -1,10 +1,10 @@
 {
-  "appId": "com.hillmotoclimb.game",
-  "appName": "Hill Moto Climb",
+  "appId": "ir.demahyar.jamshidmotori",
+  "appName": "جمشید موتوری",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {
-    "backgroundColor": "#101726",
+    "backgroundColor": "#120f0d",
     "allowMixedContent": false
   }
 }

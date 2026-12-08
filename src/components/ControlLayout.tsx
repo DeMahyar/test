@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
+import type { UiSpriteBundle } from '../assets/uiSpriteLoader';
 import type { ControlMetrics } from '../utils/responsiveLayout';
 
 export interface ControlLayoutProps {
   metrics: ControlMetrics;
+  uiSprites: UiSpriteBundle;
   /** External refs allow 60 FPS zero-re-render keyboard press-state sync via data-pressed */
   brakeBtnRef: React.RefObject<HTMLButtonElement | null>;
   gasBtnRef: React.RefObject<HTMLButtonElement | null>;
@@ -13,19 +15,20 @@ export interface ControlLayoutProps {
 }
 
 /**
- * Dedicated responsive mobile control layout for Gas (bottom-right) and Brake (bottom-left).
+ * Dedicated responsive mobile control layout rendering the user's custom 2-state
+ * zero-shift Brake (bottom-left) and Gas (bottom-right) pedal sprites.
  *
  * Key guarantees:
  * - Strictly LTR-anchored and absolutely positioned relative to CSS safe-area insets
  *   (`--safe-left`, `--safe-right`, `--safe-bottom`) for Android notches & gesture bars.
- * - Expanded invisible touch hitboxes (`touchWidth x touchHeight`) surround compact,
- *   sleek visual pedal caps (`visualWidth x visualHeight`) tucked cleanly into the
- *   bottom corners so Jamshid, the motorcycle chassis, and the road ahead stay 100% clear.
+ * - Expanded invisible touch hitboxes surround compact custom pedal sprites tucked cleanly
+ *   into the bottom corners so Jamshid, the motorcycle chassis, and the road stay 100% clear.
  * - Independent per-side Pointer ID tracking supports simultaneous two-thumb multi-touch
  *   with zero conflict in both landscape and portrait orientations.
  */
 export const ControlLayout: React.FC<ControlLayoutProps> = ({
   metrics,
+  uiSprites,
   brakeBtnRef,
   gasBtnRef,
   onControlChange,
@@ -58,7 +61,7 @@ export const ControlLayout: React.FC<ControlLayoutProps> = ({
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
-        // Synthetic test events may not have an active pointer to capture
+        // Synthetic events in tests may not have an active pointer to capture
       }
       onPointerInteract?.();
       const set = activePointersRef.current[side];
@@ -98,14 +101,25 @@ export const ControlLayout: React.FC<ControlLayoutProps> = ({
     },
   });
 
-  // Compute invisible touch-zone overhang so the visual cap lands at exact safe-area edgeInsetX/Bottom
-  const extraX = Math.max(0, metrics.touchWidth - metrics.visualWidth);
-  const extraY = Math.max(0, metrics.touchHeight - metrics.visualHeight);
-  const outerPadX = Math.min(metrics.edgeInsetX, Math.round(extraX * 0.35));
-  const outerPadBottom = Math.min(metrics.edgeInsetBottom, Math.round(extraY * 0.38));
+  // Preserve exact native sprite aspect ratios while keeping compact responsive footprint
+  const brakeAspect = uiSprites.brakeNormal
+    ? uiSprites.brakeNormal.width / uiSprites.brakeNormal.height
+    : 1051 / 594;
+  const gasAspect = uiSprites.gasNormal
+    ? uiSprites.gasNormal.width / uiSprites.gasNormal.height
+    : 627 / 1183;
 
-  const touchOffsetX = metrics.edgeInsetX - outerPadX;
-  const touchOffsetBottom = metrics.edgeInsetBottom - outerPadBottom;
+  const brakeVisW = metrics.visualWidth;
+  const brakeVisH = Math.round(brakeVisW / brakeAspect);
+  const gasVisH = metrics.gasVisualHeight;
+  const gasVisW = Math.round(gasVisH * gasAspect);
+
+  // Invisible touch-zone padding so visual sprites land at exact safe-area edgeInsetX/Bottom
+  const brakeOuterPadX = Math.min(metrics.edgeInsetX, Math.round(Math.max(0, metrics.touchWidth - brakeVisW) * 0.35));
+  const brakeOuterPadBottom = Math.min(metrics.edgeInsetBottom, Math.round(Math.max(0, metrics.touchHeight - brakeVisH) * 0.35));
+
+  const gasOuterPadX = Math.min(metrics.edgeInsetX, Math.round(Math.max(0, metrics.gasTouchWidth - gasVisW) * 0.35));
+  const gasOuterPadBottom = Math.min(metrics.edgeInsetBottom, Math.round(Math.max(0, metrics.gasTouchHeight - gasVisH) * 0.35));
 
   return (
     <div
@@ -113,7 +127,7 @@ export const ControlLayout: React.FC<ControlLayoutProps> = ({
       data-testid="control-layout"
       className="pointer-events-none absolute inset-0 z-20"
     >
-      {/* BOTTOM-LEFT: Brake Control (safe-area anchored, expanded touch area) */}
+      {/* BOTTOM-LEFT: Custom 2-State Brake Pedal Sprite inside Expanded Safe-Area Touch Zone */}
       <button
         ref={brakeBtnRef}
         type="button"
@@ -122,68 +136,47 @@ export const ControlLayout: React.FC<ControlLayoutProps> = ({
         aria-label="ترمز"
         {...bindSide('brake')}
         style={{
-          left: `calc(var(--safe-left) + ${touchOffsetX}px)`,
-          bottom: `calc(var(--safe-bottom) + ${touchOffsetBottom}px)`,
-          width: `${metrics.touchWidth}px`,
-          height: `${metrics.touchHeight}px`,
-          paddingLeft: `${outerPadX}px`,
-          paddingBottom: `${outerPadBottom}px`,
+          left: `calc(var(--safe-left) + ${metrics.edgeInsetX - brakeOuterPadX}px)`,
+          bottom: `calc(var(--safe-bottom) + ${metrics.edgeInsetBottom - brakeOuterPadBottom}px)`,
+          width: `${Math.max(metrics.touchWidth, brakeVisW + 16)}px`,
+          height: `${Math.max(metrics.touchHeight, brakeVisH + 16)}px`,
+          paddingLeft: `${brakeOuterPadX}px`,
+          paddingBottom: `${brakeOuterPadBottom}px`,
         }}
-        className="control-touch-zone pointer-events-auto absolute flex items-end justify-start bg-transparent border-0 cursor-pointer focus:outline-none group"
+        className="pedal-sprite-btn pointer-events-auto absolute flex items-end justify-start bg-transparent border-0 cursor-pointer focus:outline-none"
       >
         <span
           data-testid="pedal-brake-visual"
           style={{
-            width: `${metrics.visualWidth}px`,
-            height: `${metrics.visualHeight}px`,
-            borderRadius: `${metrics.borderRadius}px`,
+            width: `${brakeVisW}px`,
+            height: `${brakeVisH}px`,
           }}
-          className="control-visual-cap relative flex items-center justify-center gap-2 overflow-hidden bg-[#171311]/78 backdrop-blur-md border border-[#F5ECDA]/26 shadow-[0_6px_18px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,247,230,0.14)] group-data-[pressed=true]:bg-[#7F1D1D]/88 group-data-[pressed=true]:border-[#FCA5A5]/85 group-data-[pressed=true]:shadow-[0_2px_10px_rgba(220,38,38,0.45)]"
+          className="relative block shrink-0 pointer-events-none"
         >
-          {/* Crisp pressed halo overlay */}
-          <span
-            aria-hidden="true"
-            className="control-press-ring pointer-events-none absolute inset-0 opacity-0 bg-gradient-to-t from-red-500/35 to-transparent transition-opacity duration-75"
-          />
-          {/* Top accent bar */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3 top-0 h-[2.5px] rounded-b-full bg-red-400/80 group-data-[pressed=true]:bg-red-200"
-          />
-          {/* Left-pointing brake chevron icon */}
-          <svg
-            width={metrics.iconSize}
-            height={metrics.iconSize}
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            className="relative z-10 shrink-0 text-red-400 group-data-[pressed=true]:text-red-100 transition-colors"
-          >
-            <path
-              d="M15.5 6.5L10 12L15.5 17.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M8.5 7V17"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span
-            dir="rtl"
-            style={{ fontSize: `${metrics.labelFontSize}px` }}
-            className="relative z-10 font-black text-[#FFF7E6] tracking-tight leading-none whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
-          >
-            ترمز
-          </span>
+          {uiSprites.brakeNormal && uiSprites.brakePressed ? (
+            <>
+              <img
+                src={uiSprites.brakeNormal.url}
+                alt=""
+                draggable={false}
+                className="pedal-img-normal absolute inset-0 w-full h-full object-contain pointer-events-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.48)]"
+              />
+              <img
+                src={uiSprites.brakePressed.url}
+                alt=""
+                draggable={false}
+                className="pedal-img-pressed absolute inset-0 w-full h-full object-contain pointer-events-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.48)]"
+              />
+            </>
+          ) : (
+            <span className="w-full h-full rounded-xl tehran-frosted-card flex items-center justify-center text-sm font-black text-[#FFF7E6]">
+              ترمز
+            </span>
+          )}
         </span>
       </button>
 
-      {/* BOTTOM-RIGHT: Gas Control (safe-area anchored, expanded touch area) */}
+      {/* BOTTOM-RIGHT: Custom 2-State Gas Pedal Sprite inside Expanded Safe-Area Touch Zone */}
       <button
         ref={gasBtnRef}
         type="button"
@@ -192,65 +185,43 @@ export const ControlLayout: React.FC<ControlLayoutProps> = ({
         aria-label="گاز"
         {...bindSide('gas')}
         style={{
-          right: `calc(var(--safe-right) + ${touchOffsetX}px)`,
-          bottom: `calc(var(--safe-bottom) + ${touchOffsetBottom}px)`,
-          width: `${metrics.touchWidth}px`,
-          height: `${metrics.touchHeight}px`,
-          paddingRight: `${outerPadX}px`,
-          paddingBottom: `${outerPadBottom}px`,
+          right: `calc(var(--safe-right) + ${metrics.edgeInsetX - gasOuterPadX}px)`,
+          bottom: `calc(var(--safe-bottom) + ${metrics.edgeInsetBottom - gasOuterPadBottom}px)`,
+          width: `${Math.max(metrics.gasTouchWidth, gasVisW + 16)}px`,
+          height: `${Math.max(metrics.gasTouchHeight, gasVisH + 16)}px`,
+          paddingRight: `${gasOuterPadX}px`,
+          paddingBottom: `${gasOuterPadBottom}px`,
         }}
-        className="control-touch-zone pointer-events-auto absolute flex items-end justify-end bg-transparent border-0 cursor-pointer focus:outline-none group"
+        className="pedal-sprite-btn pointer-events-auto absolute flex items-end justify-end bg-transparent border-0 cursor-pointer focus:outline-none"
       >
         <span
           data-testid="pedal-gas-visual"
           style={{
-            width: `${metrics.visualWidth}px`,
-            height: `${metrics.visualHeight}px`,
-            borderRadius: `${metrics.borderRadius}px`,
+            width: `${gasVisW}px`,
+            height: `${gasVisH}px`,
           }}
-          className="control-visual-cap relative flex items-center justify-center gap-2 overflow-hidden bg-[#171311]/78 backdrop-blur-md border border-[#F5ECDA]/26 shadow-[0_6px_18px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,247,230,0.14)] group-data-[pressed=true]:bg-[#9A6312]/90 group-data-[pressed=true]:border-[#FDE68A]/90 group-data-[pressed=true]:shadow-[0_2px_12px_rgba(232,169,56,0.48)]"
+          className="relative block shrink-0 pointer-events-none"
         >
-          {/* Crisp pressed halo overlay */}
-          <span
-            aria-hidden="true"
-            className="control-press-ring pointer-events-none absolute inset-0 opacity-0 bg-gradient-to-t from-amber-400/35 to-transparent transition-opacity duration-75"
-          />
-          {/* Top accent bar */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3 top-0 h-[2.5px] rounded-b-full bg-[#F5B841]/90 group-data-[pressed=true]:bg-[#FEF3C7]"
-          />
-          <span
-            dir="rtl"
-            style={{ fontSize: `${metrics.labelFontSize}px` }}
-            className="relative z-10 font-black text-[#FFF7E6] tracking-tight leading-none whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
-          >
-            گاز
-          </span>
-          {/* Right-pointing throttle double chevron icon */}
-          <svg
-            width={metrics.iconSize}
-            height={metrics.iconSize}
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            className="relative z-10 shrink-0 text-[#F5B841] group-data-[pressed=true]:text-[#FEF3C7] transition-colors"
-          >
-            <path
-              d="M7.5 6.5L13 12L7.5 17.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M13.5 6.5L19 12L13.5 17.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          {uiSprites.gasNormal && uiSprites.gasPressed ? (
+            <>
+              <img
+                src={uiSprites.gasNormal.url}
+                alt=""
+                draggable={false}
+                className="pedal-img-normal absolute inset-0 w-full h-full object-contain pointer-events-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.48)]"
+              />
+              <img
+                src={uiSprites.gasPressed.url}
+                alt=""
+                draggable={false}
+                className="pedal-img-pressed absolute inset-0 w-full h-full object-contain pointer-events-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.48)]"
+              />
+            </>
+          ) : (
+            <span className="w-full h-full rounded-xl tehran-frosted-card flex items-center justify-center text-sm font-black text-[#FFF7E6]">
+              گاز
+            </span>
+          )}
         </span>
       </button>
     </div>

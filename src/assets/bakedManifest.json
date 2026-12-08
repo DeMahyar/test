@@ -1,0 +1,486 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-06T12:48:57.512Z",
+  "bikeBlueprint": {
+    "metersPerPx": 0.0012201907790143083,
+    "nativeWidth": 2400,
+    "nativeHeight": 1790,
+    "wheelCenterPx": 160,
+    "wheelRadiusPx": 155.75
+  },
+  "riderBlueprint": {
+    "nativeWidth": 2400,
+    "nativeHeight": 1792,
+    "hipPivotX": 935,
+    "hipPivotY": 1155,
+    "relativeScale": 0.905,
+    "restPitchRad": 0.015
+  },
+  "needlePivot": {
+    "pivotX": 76,
+    "pivotY": 736,
+    "pivotNormX": 0.4935064935064935,
+    "pivotNormY": 0.9041769041769042,
+    "capRadiusPx": 74.5
+  },
+  "moto": {
+    "bikeChassis": {
+      "url": "/assets/baked/moto/bike_chassis.webp",
+      "width": 1024,
+      "height": 764,
+      "nativeWidth": 2400,
+      "nativeHeight": 1790,
+      "bytes": 41034
+    },
+    "wheel": {
+      "url": "/assets/baked/moto/wheel.webp",
+      "width": 320,
+      "height": 320,
+      "nativeWidth": 640,
+      "nativeHeight": 640,
+      "bytes": 33620
+    },
+    "rearSwingarm": {
+      "url": "/assets/baked/moto/rear_swingarm.webp",
+      "width": 320,
+      "height": 128,
+      "nativeWidth": 500,
+      "nativeHeight": 200,
+      "bytes": 7008,
+      "pivotX": 287.36,
+      "pivotY": 32,
+      "axleX": 32.32,
+      "axleY": 95.04,
+      "lengthPx": 262.71551762315073,
+      "scaleFactor": 0.64
+    },
+    "frontForkLeg": {
+      "url": "/assets/baked/moto/front_fork_leg.webp",
+      "width": 225,
+      "height": 320,
+      "nativeWidth": 235,
+      "nativeHeight": 334,
+      "bytes": 8862,
+      "pivotX": 47.87234042553192,
+      "pivotY": 47.87234042553192,
+      "axleX": 175.69148936170214,
+      "axleY": 270.47872340425533,
+      "lengthPx": 256.6930785542083,
+      "scaleFactor": 0.9574468085106383
+    },
+    "riderSeated": {
+      "url": "/assets/baked/moto/rider_seated.webp",
+      "width": 768,
+      "height": 573,
+      "nativeWidth": 2400,
+      "nativeHeight": 1792,
+      "bytes": 33838
+    }
+  },
+  "gameplayUi": {
+    "gasNormal": {
+      "url": "/assets/baked/ui/gas_normal.webp",
+      "width": 148,
+      "height": 280,
+      "nativeWidth": 632,
+      "nativeHeight": 1193,
+      "bytes": 8974
+    },
+    "gasPressed": {
+      "url": "/assets/baked/ui/gas_pressed.webp",
+      "width": 148,
+      "height": 280,
+      "nativeWidth": 632,
+      "nativeHeight": 1193,
+      "bytes": 8636
+    },
+    "brakeNormal": {
+      "url": "/assets/baked/ui/brake_normal.webp",
+      "width": 280,
+      "height": 158,
+      "nativeWidth": 1060,
+      "nativeHeight": 597,
+      "bytes": 7634
+    },
+    "brakePressed": {
+      "url": "/assets/baked/ui/brake_pressed.webp",
+      "width": 280,
+      "height": 158,
+      "nativeWidth": 1060,
+      "nativeHeight": 597,
+      "bytes": 6966
+    },
+    "speedoDial": {
+      "url": "/assets/baked/ui/speedo_dial.webp",
+      "width": 358,
+      "height": 360,
+      "nativeWidth": 1316,
+      "nativeHeight": 1325,
+      "bytes": 20788
+    },
+    "speedoNeedle": {
+      "url": "/assets/baked/ui/speedo_needle.webp",
+      "width": 45,
+      "height": 240,
+      "nativeWidth": 154,
+      "nativeHeight": 814,
+      "bytes": 4984
+    },
+    "btnSoundOn": {
+      "url": "/assets/baked/ui/btn_sound_on.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 386,
+      "nativeHeight": 387,
+      "bytes": 4892
+    },
+    "btnSoundMuted": {
+      "url": "/assets/baked/ui/btn_sound_muted.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 387,
+      "nativeHeight": 387,
+      "bytes": 4818
+    },
+    "btnRestart": {
+      "url": "/assets/baked/ui/btn_restart.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 386,
+      "nativeHeight": 387,
+      "bytes": 4734
+    },
+    "btnHome": {
+      "url": "/assets/baked/ui/btn_home.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 386,
+      "nativeHeight": 387,
+      "bytes": 4878
+    },
+    "btnPause": {
+      "url": "/assets/baked/ui/btn_pause.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 387,
+      "nativeHeight": 387,
+      "bytes": 4268
+    },
+    "timerCapsule": {
+      "url": "/assets/baked/ui/timer_capsule.webp",
+      "width": 240,
+      "height": 67,
+      "nativeWidth": 969,
+      "nativeHeight": 269,
+      "bytes": 2548
+    },
+    "iconStopwatch": {
+      "url": "/assets/baked/ui/icon_stopwatch.webp",
+      "width": 95,
+      "height": 128,
+      "nativeWidth": 274,
+      "nativeHeight": 371,
+      "bytes": 6622
+    },
+    "iconCoin": {
+      "url": "/assets/baked/ui/icon_coin.webp",
+      "width": 127,
+      "height": 128,
+      "nativeWidth": 340,
+      "nativeHeight": 342,
+      "bytes": 6672
+    },
+    "iconFuel": {
+      "url": "/assets/baked/ui/icon_fuel.webp",
+      "width": 109,
+      "height": 128,
+      "nativeWidth": 292,
+      "nativeHeight": 342,
+      "bytes": 4348
+    },
+    "iconFlag": {
+      "url": "/assets/baked/ui/icon_flag.webp",
+      "width": 126,
+      "height": 128,
+      "nativeWidth": 350,
+      "nativeHeight": 355,
+      "bytes": 5982
+    },
+    "hudBarFrame": {
+      "url": "/assets/baked/ui/hud_bar_frame.webp",
+      "width": 320,
+      "height": 97,
+      "nativeWidth": 1090,
+      "nativeHeight": 330,
+      "bytes": 2292
+    }
+  },
+  "garage": {
+    "tehranBg": {
+      "url": "/assets/baked/garage/tehran_bg.webp",
+      "width": 1600,
+      "height": 893,
+      "nativeWidth": 2752,
+      "nativeHeight": 1536,
+      "bytes": 260954
+    },
+    "combinedShowcase": {
+      "url": "/assets/baked/garage/combined_showcase.webp",
+      "width": 920,
+      "height": 687,
+      "nativeWidth": 2400,
+      "nativeHeight": 1792,
+      "bytes": 101976
+    },
+    "upgradeEngine": {
+      "url": "/assets/baked/garage/upgrade_engine.webp",
+      "width": 192,
+      "height": 191,
+      "nativeWidth": 409,
+      "nativeHeight": 407,
+      "bytes": 6748
+    },
+    "upgradeSuspension": {
+      "url": "/assets/baked/garage/upgrade_suspension.webp",
+      "width": 192,
+      "height": 192,
+      "nativeWidth": 408,
+      "nativeHeight": 407,
+      "bytes": 5432
+    },
+    "upgradeTires": {
+      "url": "/assets/baked/garage/upgrade_tires.webp",
+      "width": 192,
+      "height": 187,
+      "nativeWidth": 409,
+      "nativeHeight": 399,
+      "bytes": 6666
+    },
+    "upgradeBalance": {
+      "url": "/assets/baked/garage/upgrade_balance.webp",
+      "width": 192,
+      "height": 188,
+      "nativeWidth": 408,
+      "nativeHeight": 399,
+      "bytes": 5668
+    },
+    "btnPrev": {
+      "url": "/assets/baked/garage/btn_prev.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 331,
+      "nativeHeight": 332,
+      "bytes": 4642
+    },
+    "btnNext": {
+      "url": "/assets/baked/garage/btn_next.webp",
+      "width": 160,
+      "height": 160,
+      "nativeWidth": 331,
+      "nativeHeight": 332,
+      "bytes": 4640
+    },
+    "btnPrimaryGreen": {
+      "url": "/assets/baked/garage/btn_primary_green.webp",
+      "width": 320,
+      "height": 100,
+      "nativeWidth": 910,
+      "nativeHeight": 283,
+      "bytes": 4908
+    },
+    "btnAccentGold": {
+      "url": "/assets/baked/garage/btn_accent_gold.webp",
+      "width": 320,
+      "height": 100,
+      "nativeWidth": 909,
+      "nativeHeight": 283,
+      "bytes": 4404
+    },
+    "btnDarkFrosted": {
+      "url": "/assets/baked/garage/btn_dark_frosted.webp",
+      "width": 320,
+      "height": 100,
+      "nativeWidth": 908,
+      "nativeHeight": 283,
+      "bytes": 4260
+    },
+    "btnDarkFrostedAlt": {
+      "url": "/assets/baked/garage/btn_dark_frosted_alt.webp",
+      "width": 320,
+      "height": 100,
+      "nativeWidth": 908,
+      "nativeHeight": 283,
+      "bytes": 3930
+    },
+    "garageCardFrame": {
+      "url": "/assets/baked/garage/garage_card_frame.webp",
+      "width": 166,
+      "height": 320,
+      "nativeWidth": 479,
+      "nativeHeight": 925,
+      "bytes": 3790
+    },
+    "garageCoin": {
+      "url": "/assets/baked/garage/garage_coin.webp",
+      "width": 128,
+      "height": 128,
+      "nativeWidth": 289,
+      "nativeHeight": 290,
+      "bytes": 6226
+    }
+  },
+  "ragdollParts": {
+    "arm_left_upper": {
+      "url": "/assets/baked/ragdoll/arm_left_upper.webp",
+      "width": 139,
+      "height": 220,
+      "nativeWidth": 143,
+      "nativeHeight": 227,
+      "bytes": 3722
+    },
+    "arm_left_forearm": {
+      "url": "/assets/baked/ragdoll/arm_left_forearm.webp",
+      "width": 156,
+      "height": 220,
+      "nativeWidth": 157,
+      "nativeHeight": 222,
+      "bytes": 3758
+    },
+    "hand_left": {
+      "url": "/assets/baked/ragdoll/hand_left.webp",
+      "width": 182,
+      "height": 147,
+      "nativeWidth": 182,
+      "nativeHeight": 147,
+      "bytes": 5114
+    },
+    "leg_left_thigh": {
+      "url": "/assets/baked/ragdoll/leg_left_thigh.webp",
+      "width": 109,
+      "height": 220,
+      "nativeWidth": 132,
+      "nativeHeight": 267,
+      "bytes": 3826
+    },
+    "leg_left_shin": {
+      "url": "/assets/baked/ragdoll/leg_left_shin.webp",
+      "width": 129,
+      "height": 220,
+      "nativeWidth": 156,
+      "nativeHeight": 267,
+      "bytes": 5200
+    },
+    "shoe_left": {
+      "url": "/assets/baked/ragdoll/shoe_left.webp",
+      "width": 220,
+      "height": 154,
+      "nativeWidth": 231,
+      "nativeHeight": 162,
+      "bytes": 7966
+    },
+    "pelvis": {
+      "url": "/assets/baked/ragdoll/pelvis.webp",
+      "width": 198,
+      "height": 220,
+      "nativeWidth": 218,
+      "nativeHeight": 242,
+      "bytes": 8142
+    },
+    "neck": {
+      "url": "/assets/baked/ragdoll/neck.webp",
+      "width": 112,
+      "height": 152,
+      "nativeWidth": 112,
+      "nativeHeight": 152,
+      "bytes": 3250
+    },
+    "torso_tshirt": {
+      "url": "/assets/baked/ragdoll/torso_tshirt.webp",
+      "width": 175,
+      "height": 220,
+      "nativeWidth": 276,
+      "nativeHeight": 347,
+      "bytes": 8736
+    },
+    "torso_jacket": {
+      "url": "/assets/baked/ragdoll/torso_jacket.webp",
+      "width": 158,
+      "height": 220,
+      "nativeWidth": 267,
+      "nativeHeight": 372,
+      "bytes": 7878
+    },
+    "head_base": {
+      "url": "/assets/baked/ragdoll/head_base.webp",
+      "width": 181,
+      "height": 220,
+      "nativeWidth": 240,
+      "nativeHeight": 292,
+      "bytes": 6262
+    },
+    "face": {
+      "url": "/assets/baked/ragdoll/face.webp",
+      "width": 201,
+      "height": 220,
+      "nativeWidth": 212,
+      "nativeHeight": 232,
+      "bytes": 10246
+    },
+    "hair": {
+      "url": "/assets/baked/ragdoll/hair.webp",
+      "width": 219,
+      "height": 220,
+      "nativeWidth": 371,
+      "nativeHeight": 372,
+      "bytes": 9320
+    },
+    "leg_right_thigh": {
+      "url": "/assets/baked/ragdoll/leg_right_thigh.webp",
+      "width": 119,
+      "height": 220,
+      "nativeWidth": 144,
+      "nativeHeight": 267,
+      "bytes": 4902
+    },
+    "leg_right_shin": {
+      "url": "/assets/baked/ragdoll/leg_right_shin.webp",
+      "width": 130,
+      "height": 220,
+      "nativeWidth": 158,
+      "nativeHeight": 267,
+      "bytes": 5664
+    },
+    "shoe_right": {
+      "url": "/assets/baked/ragdoll/shoe_right.webp",
+      "width": 220,
+      "height": 154,
+      "nativeWidth": 231,
+      "nativeHeight": 162,
+      "bytes": 8336
+    },
+    "arm_right_upper": {
+      "url": "/assets/baked/ragdoll/arm_right_upper.webp",
+      "width": 146,
+      "height": 220,
+      "nativeWidth": 151,
+      "nativeHeight": 227,
+      "bytes": 4700
+    },
+    "arm_right_forearm": {
+      "url": "/assets/baked/ragdoll/arm_right_forearm.webp",
+      "width": 157,
+      "height": 220,
+      "nativeWidth": 158,
+      "nativeHeight": 222,
+      "bytes": 5254
+    },
+    "hand_right": {
+      "url": "/assets/baked/ragdoll/hand_right.webp",
+      "width": 182,
+      "height": 147,
+      "nativeWidth": 182,
+      "nativeHeight": 147,
+      "bytes": 6044
+    }
+  }
+}

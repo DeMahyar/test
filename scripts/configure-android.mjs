@@ -1,15 +1,55 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const rootDir = process.cwd();
 const androidDir = path.join(rootDir, 'android');
+const distDir = path.join(rootDir, 'dist');
+const capConfigPath = path.join(rootDir, 'capacitor.config.json');
+
+const capConfig = fs.existsSync(capConfigPath)
+  ? JSON.parse(fs.readFileSync(capConfigPath, 'utf8'))
+  : { appId: 'ir.demahyar.jamshidmotori', appName: 'جمشید موتوری' };
+
+const appId = capConfig.appId || 'ir.demahyar.jamshidmotori';
+
+function pruneUnusedRuntimeAssets(basePublicDir) {
+  if (!fs.existsSync(basePublicDir)) return;
+  const bloatDirs = [
+    path.join(basePublicDir, 'assets', 'aistudio'),
+    path.join(basePublicDir, 'Jamshid_Character_Assets'),
+    path.join(basePublicDir, 'Jamshid_Rig'),
+  ];
+  for (const dir of bloatDirs) {
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      console.log(`Pruned unused bundle directory: ${path.relative(rootDir, dir)}`);
+    }
+  }
+}
+
+// Prune dist/ before Capacitor sync copies web assets into android/
+pruneUnusedRuntimeAssets(distDir);
+
+if (process.argv.includes('--prune-only')) {
+  pruneUnusedRuntimeAssets(path.join(androidDir, 'app/src/main/assets/public'));
+  process.exit(0);
+}
 
 if (!fs.existsSync(androidDir)) {
   console.error('android/ directory not found. Run "npx cap add android" first.');
   process.exit(1);
 }
 
-// 1. Lock MainActivity to sensorLandscape in AndroidManifest.xml
+// 1. Generate custom Myket/Android launcher icons, adaptive icons & splash screens
+execFileSync(process.execPath, [path.join(rootDir, 'scripts/generate-android-assets.mjs')], {
+  stdio: 'inherit',
+});
+
+// 2. Prune unused assets inside android/ if already synced
+pruneUnusedRuntimeAssets(path.join(androidDir, 'app/src/main/assets/public'));
+
+// 3. Configure AndroidManifest.xml (sensorLandscape + disallow cleartext HTTP)
 const manifestPath = path.join(androidDir, 'app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -18,12 +58,18 @@ if (fs.existsSync(manifestPath)) {
       /<activity([\s\S]*?android:name="[^"]*MainActivity")/,
       '<activity$1\n            android:screenOrientation="sensorLandscape"'
     );
-    fs.writeFileSync(manifestPath, manifest, 'utf8');
-    console.log('Configured AndroidManifest.xml: sensorLandscape orientation');
   }
+  if (!manifest.includes('android:usesCleartextTraffic=')) {
+    manifest = manifest.replace(
+      /<application\b/,
+      '<application\n        android:usesCleartextTraffic="false"'
+    );
+  }
+  fs.writeFileSync(manifestPath, manifest, 'utf8');
+  console.log('Configured AndroidManifest.xml: sensorLandscape + usesCleartextTraffic=false');
 }
 
-// 2. Enable immersive fullscreen style (hide status bar + API 28+ shortEdges notch fill)
+// 4. Enable immersive fullscreen style + dark launch background + API 28+ shortEdges cutout fill
 const stylesPath = path.join(androidDir, 'app/src/main/res/values/styles.xml');
 if (fs.existsSync(stylesPath)) {
   let styles = fs.readFileSync(stylesPath, 'utf8');
@@ -31,10 +77,11 @@ if (fs.existsSync(stylesPath)) {
     styles = styles.replace(
       /(<style name="AppTheme\.NoActionBar"[^>]*>)/,
       `$1
-        <item name="android:windowFullscreen">true</item>`
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@color/ic_launcher_background</item>`
     );
     fs.writeFileSync(stylesPath, styles, 'utf8');
-    console.log('Configured styles.xml: fullscreen mode');
+    console.log('Configured styles.xml: fullscreen mode + dark windowBackground');
   }
 }
 
@@ -51,6 +98,7 @@ fs.writeFileSync(
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
     </style>
 </resources>
 `,
@@ -58,12 +106,88 @@ fs.writeFileSync(
 );
 console.log('Configured values-v28/styles.xml: display cutout shortEdges');
 
-// 3. Configure optional CI release signing + versionCode/versionName in android/app/build.gradle
+// 5. Write MainActivity.java with sticky immersive fullscreen, WebView audio unlock & Back button bridge
+const pkgRelPath = appId.replace(/\./g, '/');
+const mainActivityPath = path.join(androidDir, 'app/src/main/java', pkgRelPath, 'MainActivity.java');
+fs.mkdirSync(path.dirname(mainActivityPath), { recursive: true });
+fs.writeFileSync(
+  mainActivityPath,
+  `package ${appId};
+
+import android.os.Bundle;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        applyImmersiveFullscreen();
+
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            WebSettings settings = webView.getSettings();
+            settings.setMediaPlaybackRequiresUserGesture(false);
+        }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(
+                        "(function(){return typeof window.__onJamshidBackPress==='function'&&window.__onJamshidBackPress();})()",
+                        value -> {
+                            if (!"true".equals(value)) {
+                                setEnabled(false);
+                                getOnBackPressedDispatcher().onBackPressed();
+                                setEnabled(true);
+                            }
+                        }
+                    );
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveFullscreen();
+        }
+    }
+
+    private void applyImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.setSystemBarsBehavior(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            );
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        }
+    }
+}
+`,
+  'utf8'
+);
+console.log(`Configured MainActivity.java (${appId}): immersive mode, audio & back button`);
+
+// 6. Configure CI release signing (v1+v2+v3) + versionCode/versionName in android/app/build.gradle
 const appGradlePath = path.join(androidDir, 'app/build.gradle');
 if (fs.existsSync(appGradlePath)) {
   let gradle = fs.readFileSync(appGradlePath, 'utf8');
 
-  // Allow overriding versionCode / versionName from GitHub Actions env vars
   if (!gradle.includes('APP_VERSION_CODE')) {
     gradle = gradle.replace(
       /versionCode\s+\d+/,
@@ -75,7 +199,6 @@ if (fs.existsSync(appGradlePath)) {
     );
   }
 
-  // Inject env-driven release signingConfig without hardcoding any credentials
   if (!gradle.includes('ANDROID_KEYSTORE_PATH')) {
     const signingBlock = `
     signingConfigs {
@@ -85,6 +208,9 @@ if (fs.existsSync(appGradlePath)) {
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
             }
         }
     }
@@ -101,5 +227,5 @@ if (fs.existsSync(appGradlePath)) {
   }
 
   fs.writeFileSync(appGradlePath, gradle, 'utf8');
-  console.log('Configured android/app/build.gradle: CI versioning & optional release signing');
+  console.log('Configured android/app/build.gradle: CI versioning & Myket release signing (v1+v2+v3)');
 }

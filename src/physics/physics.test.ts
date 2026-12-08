@@ -164,11 +164,13 @@ test('Mid-air Gas pitches nose UP (Backflip CCW) and Brake pitches nose DOWN (Fr
     'moon'
   );
 
-  // CoM must be centered slightly rearward/middle (not front-heavy)
-  assert.ok(cfgLowBal.comOffsetX < 0, `Expected rearward/middle CoM, got ${cfgLowBal.comOffsetX}`);
-
   // 1. Mid-air Gas (throttle: 1, lean: -1) -> Positive CCW angle (front wheel UP -> Backflip)
   const simGas = new MotorcycleWorld(cfgLowBal, 'moon');
+  const compositeComX = simGas.getTelemetry().combinedComLocalX;
+  assert.ok(
+    compositeComX >= -0.10 && compositeComX <= 0.08,
+    `Expected neutrally balanced composite bike+rider CoM near wheelbase center, got ${compositeComX.toFixed(3)}m`
+  );
   simGas.reset(8.0);
   for (let i = 0; i < 45; i++) {
     simGas.step(1 / 60, { throttle: 1, brake: 0, lean: -1, pump: false });
@@ -226,3 +228,35 @@ test('Front wheel stays strictly locked to front fork during hard upside-down cr
     );
   }
 });
+
+test('Holding full Gas on the ground accelerates smoothly without flipping into an instant wheelie', () => {
+  const cfg = buildArcadePhysicsConfig(
+    { engine: 4, suspension: 2, tires: 3, balance: 2 },
+    'countryside'
+  );
+  const sim = new MotorcycleWorld(cfg, 'countryside');
+
+  // Settle cleanly first
+  for (let i = 0; i < 35; i++) {
+    sim.step(1 / 60, { throttle: 0, brake: 0, lean: 0, pump: false });
+  }
+
+  let maxGroundPitchDeg = 0;
+  for (let i = 0; i < 150; i++) {
+    // Same exact input SimulationViewport sends when holding Gas
+    sim.step(1 / 60, { throttle: 1, brake: 0, lean: -1, pump: false });
+    const diag = sim.getPhysicsDiagnostics();
+    if (diag.grounded && diag.pitchRelativeToSlopeDeg > maxGroundPitchDeg) {
+      maxGroundPitchDeg = diag.pitchRelativeToSlopeDeg;
+    }
+  }
+
+  const tel = sim.getTelemetry();
+  assert.equal(tel.crashed, false, 'Holding full Gas on rolling terrain must not flip Jamshid onto his head');
+  assert.ok(tel.maxDistanceM > 14, `Bike should accelerate strongly forward (dist=${tel.maxDistanceM.toFixed(1)}m)`);
+  assert.ok(
+    maxGroundPitchDeg < 35,
+    `Holding Gas on ground should stay controlled without violent wheelie snap (maxGroundPitch=${maxGroundPitchDeg.toFixed(1)}°)`
+  );
+});
+

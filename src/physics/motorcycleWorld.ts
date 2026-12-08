@@ -24,11 +24,45 @@ import {
   type DetachedRiderBody,
 } from './riderMotion';
 import {
+  createInitialDeathAnimState,
+  stepDeathAnimState,
+  triggerDeathAnim,
+  type DeathAnimState,
+} from './deathAnimation';
+import {
   BIKE_BLUEPRINT_GEOM,
   RIDER_BLUEPRINT_GEOM,
   computeCalibratedRiderHipLocal,
 } from '../assets/customSpriteProcessor';
 import { formatPersianNumber } from '../utils/persian';
+import { APP_STRINGS } from '../i18n/strings';
+import {
+  clampAlpha,
+  lerpBodyPose,
+  lerpLimbPose,
+  lerpScalar,
+  localToWorldPose,
+  type LimbPose2D,
+  type WorldPoseFrame,
+} from './interpolation';
+import {
+  DEFAULT_MOTORCYCLE_TUNING,
+  classifyVehicleGroundState,
+  clampNumber,
+  computeAirControlTorque,
+  computeGroundStabilityTorque,
+  evaluateEngineTorqueCurve,
+  normalizeAngleRad,
+  stepInputRamp,
+  type MotorcyclePhysicsTuning,
+  type PhysicsDiagnosticsSnapshot,
+  type VehicleGroundState,
+} from './physicsTuning';
+
+export const ROAD_COIN_VALUE = 5;
+export const WHEELIE_REWARD_COINS = 20;
+export const FLIP_REWARD_COINS = 25;
+export const AIRTIME_REWARD_COINS = 15;
 
 const CALIBRATED_SEAT_HIP = computeCalibratedRiderHipLocal(
   BIKE_BLUEPRINT_GEOM,
@@ -99,13 +133,19 @@ export interface RenderSnapshot {
   crashed: boolean;
   /** Smooth visual lean angle (Canvas Y-down radians) strictly around Jamshid's seat/hip pivot. */
   riderVisualLeanRad: number;
-  /** Independent 2D ragdoll-like tumble body spawned on crash / head-hit separation. */
+  /** Independent 2D ragdoll-like tumble body kept for backward compatibility. */
   detachedRider: DetachedRiderBody | null;
+  /** Live 7-phase Death Animation State Machine snapshot. */
+  deathAnim: DeathAnimState;
   ragdollLimbs?: {
     upperArm: RagdollLimbTransform;
     forearm: RagdollLimbTransform;
     thigh: RagdollLimbTransform;
     shin: RagdollLimbTransform;
+    leftUpperArm?: RagdollLimbTransform;
+    leftForearm?: RagdollLimbTransform;
+    leftThigh?: RagdollLimbTransform;
+    leftShin?: RagdollLimbTransform;
   };
 
   // World & gameplay state
@@ -129,9 +169,11 @@ export interface RenderSnapshot {
 export class MotorcycleWorld {
   private world!: planck.World;
   private config: PhysicsConfig;
+  private tuning: MotorcyclePhysicsTuning;
   private stageId: StageId;
   private trackId: TrackId = 'proving';
   private terrainStream!: EndlessTerrainStream;
+  private customTerrainFn: ((x: number) => number) | null = null;
   private groundChunks: Array<{ maxX: number; fixture: planck.Fixture }> = [];
 
   // Bike rigid bodies
@@ -151,7 +193,16 @@ export class MotorcycleWorld {
     forearm: planck.Body;
     thigh: planck.Body;
     shin: planck.Body;
+    leftUpperArm: planck.Body;
+    leftForearm: planck.Body;
+    leftThigh: planck.Body;
+    leftShin: planck.Body;
   } | null = null;
+  private ragdollJoints: planck.RevoluteJoint[] = [];
+  private ragdollGroundContacts = 0;
+  private pendingRagdollImpactSpeed = 0;
+  private ragdollDustCooldown = 0;
+  private deathAnim: DeathAnimState = createInitialDeathAnimState();
 
   // Bike joints
   private frontSliderJoint!: planck.PrismaticJoint;
@@ -185,13 +236,24 @@ export class MotorcycleWorld {
   private rearShockRestLen = 0.50;
   private readonly rearLeverRatio = 2.85;
 
-  // Contact, fuel, stunts & runtime tracking
+  // Contact, ground state, fuel, stunts & runtime tracking
   private frontContacts = 0;
   private rearContacts = 0;
   private chassisContacts = 0;
+  private headContacts = 0;
+  private headContactTimer = 0;
+  private overturnTimer = 0;
   private headImpactQueued = false;
   private crashed = false;
   private gameOverReason: GameOverReason = null;
+
+  private vehicleState: VehicleGroundState = 'BOTH_GROUNDED';
+  private landingRecoveryTimer = 0;
+  private landingDampingActive = false;
+  private throttleSmoothed = 0;
+  private brakeSmoothed = 0;
+  private airLeanSmoothed = 0;
+  private lastTerrainSlopeRad = 0;
 
   private fuelPct = 100;
   private outOfFuelTimer = 0;
@@ -201,7 +263,10 @@ export class MotorcycleWorld {
 
   private airTimeSec = 0;
   private wheelieTimeSec = 0;
-  private wheelieAwardedSec = 0;
+  private wheelieAwardedThisLift = false;
+  private wheelieTouchdownSec = 0;
+  private lastWheelieRewardTime = -10;
+  private wheeliesCount = 0;
   private flipsCount = 0;
   private cumulativeAirAngle = 0;
   private lastChassisAngle = 0;
@@ -212,10 +277,16 @@ export class MotorcycleWorld {
   private riderVisualLeanRad = 0;
   private prevForwardVelX = 0;
   private detachedRider: DetachedRiderBody | null = null;
+  private prevPose: WorldPoseFrame | null = null;
 
   private spawnX = 0;
   private chainPhase = 0;
   private lastRearTorqueNm = 0;
+  private lastEngineTorqueNm = 0;
+  private lastTractionAssistN = 0;
+  private lastBrakeTorqueNm = 0;
+  private lastGroundStabTorqueNm = 0;
+  private lastAirControlTorqueNm = 0;
   private lastFrontSpringForceN = 0;
   private lastRearSpringForceN = 0;
   private currentArmIK!: TwoBoneIKResult;
@@ -223,8 +294,13 @@ export class MotorcycleWorld {
   private simTime = 0;
   private eventQueue: GameEvent[] = [];
 
-  constructor(config: PhysicsConfig, stageOrTrack: StageId | TrackId = 'countryside') {
+  constructor(
+    config: PhysicsConfig,
+    stageOrTrack: StageId | TrackId = 'countryside',
+    tuningOverride?: Partial<MotorcyclePhysicsTuning>
+  ) {
     this.config = { ...config };
+    this.tuning = this.mergeTuning(DEFAULT_MOTORCYCLE_TUNING, tuningOverride);
     if (stageOrTrack === 'countryside' || stageOrTrack === 'desert' || stageOrTrack === 'moon') {
       this.stageId = stageOrTrack;
     } else {
@@ -232,6 +308,63 @@ export class MotorcycleWorld {
       this.stageId = stageOrTrack === 'tabletop' ? 'moon' : stageOrTrack === 'whoops' || stageOrTrack === 'hillclimb' ? 'desert' : 'countryside';
     }
     this.rebuildWorld(0, 0);
+  }
+
+  private mergeTuning(
+    base: MotorcyclePhysicsTuning,
+    override?: Partial<MotorcyclePhysicsTuning>
+  ): MotorcyclePhysicsTuning {
+    if (!override) {
+      return {
+        ...base,
+        vehicle: { ...base.vehicle },
+        engine: { ...base.engine },
+        braking: { ...base.braking },
+        suspension: { ...base.suspension },
+        groundStability: { ...base.groundStability },
+        airControl: { ...base.airControl },
+        landing: { ...base.landing },
+        crashDetection: { ...base.crashDetection },
+      };
+    }
+    return {
+      ...base,
+      ...override,
+      vehicle: { ...base.vehicle, ...override.vehicle },
+      engine: { ...base.engine, ...override.engine },
+      braking: { ...base.braking, ...override.braking },
+      suspension: { ...base.suspension, ...override.suspension },
+      groundStability: { ...base.groundStability, ...override.groundStability },
+      airControl: { ...base.airControl, ...override.airControl },
+      landing: { ...base.landing, ...override.landing },
+      crashDetection: { ...base.crashDetection, ...override.crashDetection },
+    };
+  }
+
+  public getTuning(): MotorcyclePhysicsTuning {
+    return this.mergeTuning(this.tuning);
+  }
+
+  public updateTuning(override: Partial<MotorcyclePhysicsTuning>): void {
+    this.tuning = this.mergeTuning(this.tuning, override);
+    this.applyMassAndCoM();
+    this.applyLiveJointParameters();
+  }
+
+  /**
+   * Installs an analytical terrain height profile (primarily for automated calibration &
+   * physics test scenarios: flat, slopes, bumps, launch ramps). Pass `null` to restore
+   * standard endless stage terrain.
+   */
+  public setCustomTerrain(fn: ((x: number) => number) | null, dropHeightM = 0): void {
+    this.customTerrainFn = fn;
+    this.rebuildWorld(0, dropHeightM);
+  }
+
+  private sampleTerrainY(worldX: number): number {
+    return this.customTerrainFn
+      ? this.customTerrainFn(worldX)
+      : evaluateArcadeTerrainY(this.stageId, worldX);
   }
 
   public getStageId(): StageId {
@@ -315,7 +448,7 @@ export class MotorcycleWorld {
   }
 
   private applyMassAndCoM(): void {
-    const chassisI = this.config.chassisMass * 0.34;
+    const chassisI = this.config.chassisMass * this.tuning.vehicle.chassisInertiaFactor;
     this.setBodyMass(
       this.chassis,
       this.config.chassisMass,
@@ -332,12 +465,15 @@ export class MotorcycleWorld {
     this.setBodyMass(this.head, headMass, planck.Vec2(0, 0), headMass * 0.025);
   }
 
-  private applyLiveJointParameters(): void {
+  private applyLiveJointParameters(extraLandingDamping = 0): void {
+    const frontDamp = Math.min(0.95, this.config.frontForkDamping + extraLandingDamping);
+    const rearDamp = Math.min(0.96, this.config.rearShockDamping + extraLandingDamping);
+
     this.frontSpringJoint.setFrequency(this.config.frontForkFreq * 1.15);
-    this.frontSpringJoint.setDampingRatio(this.config.frontForkDamping);
+    this.frontSpringJoint.setDampingRatio(frontDamp);
 
     this.rearShockJoint.setFrequency(this.config.rearShockFreq * this.rearLeverRatio);
-    this.rearShockJoint.setDampingRatio(this.config.rearShockDamping);
+    this.rearShockJoint.setDampingRatio(rearDamp);
 
     if (this.seatSpringJoint) {
       this.seatSpringJoint.setFrequency(this.config.seatSpringFreq);
@@ -371,6 +507,7 @@ export class MotorcycleWorld {
   }
 
   private ensureEndlessTerrainAhead(): void {
+    if (this.customTerrainFn) return;
     const bikeX = this.chassis.getPosition().x;
     if (bikeX + 120 > this.terrainStream.getGeneratedMaxX()) {
       const added = this.terrainStream.ensureGeneratedTo(bikeX + 190);
@@ -394,15 +531,41 @@ export class MotorcycleWorld {
     });
 
     this.terrainStream = new EndlessTerrainStream(this.stageId);
+    if (this.customTerrainFn) {
+      const customPts: Vec2Point[] = [];
+      for (let x = -24; x <= 320; x += 0.5) {
+        customPts.push({ x: Number(x.toFixed(3)), y: Number(this.customTerrainFn(x).toFixed(4)) });
+      }
+      this.terrainStream.points = customPts;
+      this.terrainStream.collectibles = [];
+      this.terrainStream.props = [];
+    }
+
     this.groundChunks = [];
     this.spawnX = spawnX;
     this.frontContacts = 0;
     this.rearContacts = 0;
     this.chassisContacts = 0;
+    this.headContacts = 0;
+    this.headContactTimer = 0;
+    this.overturnTimer = 0;
     this.headImpactQueued = false;
     this.crashed = false;
     this.gameOverReason = null;
     this.ragdollBodies = null;
+    this.ragdollJoints = [];
+    this.ragdollGroundContacts = 0;
+    this.pendingRagdollImpactSpeed = 0;
+    this.ragdollDustCooldown = 0;
+    this.deathAnim = createInitialDeathAnimState();
+
+    this.vehicleState = dropHeightM > 0.15 ? 'AIRBORNE' : 'BOTH_GROUNDED';
+    this.landingRecoveryTimer = 0;
+    this.landingDampingActive = false;
+    this.throttleSmoothed = 0;
+    this.brakeSmoothed = 0;
+    this.airLeanSmoothed = 0;
+    this.lastTerrainSlopeRad = 0;
 
     this.fuelPct = 100;
     this.outOfFuelTimer = 0;
@@ -412,11 +575,14 @@ export class MotorcycleWorld {
 
     this.airTimeSec = 0;
     this.wheelieTimeSec = 0;
-    this.wheelieAwardedSec = 0;
+    this.wheelieAwardedThisLift = false;
+    this.wheelieTouchdownSec = 0;
+    this.lastWheelieRewardTime = -10;
+    this.wheeliesCount = 0;
     this.flipsCount = 0;
     this.cumulativeAirAngle = 0;
     this.lastChassisAngle = 0;
-    this.wasGrounded = true;
+    this.wasGrounded = dropHeightM <= 0.15;
     this.prevVelY = 0;
     this.smoothRpm = 0.12;
     this.lastThrottleActive = false;
@@ -424,6 +590,12 @@ export class MotorcycleWorld {
     this.prevForwardVelX = 0;
     this.detachedRider = null;
     this.chainPhase = 0;
+    this.lastRearTorqueNm = 0;
+    this.lastEngineTorqueNm = 0;
+    this.lastTractionAssistN = 0;
+    this.lastBrakeTorqueNm = 0;
+    this.lastGroundStabTorqueNm = 0;
+    this.lastAirControlTorqueNm = 0;
     this.simTime = 0;
     this.eventQueue = [];
 
@@ -431,15 +603,16 @@ export class MotorcycleWorld {
     this.groundBody = this.world.createBody({ type: 'static' });
     this.appendTerrainFixture(this.terrainStream.points);
 
-    const groundY = evaluateArcadeTerrainY(this.stageId, spawnX);
+    const groundY = this.sampleTerrainY(spawnX);
     const baseY = groundY + 0.88 + dropHeightM;
 
     // 2. Main Chassis Rigid Body
     this.chassis = this.world.createBody({
       type: 'dynamic',
       position: planck.Vec2(spawnX, baseY),
-      angularDamping: 0.35,
-      linearDamping: 0.05,
+      angularDamping: this.tuning.groundStability.groundedAngularDamping,
+      linearDamping: 0.04,
+      bullet: true,
       userData: { tag: 'chassis' },
     });
 
@@ -520,18 +693,24 @@ export class MotorcycleWorld {
       type: 'dynamic',
       position: frontAxleWorld,
       angularDamping: this.config.wheelAngularDamping,
-      linearDamping: 0.03,
+      linearDamping: 0.025,
+      bullet: true,
       userData: { tag: 'frontWheel' },
     });
     this.frontWheel.createFixture({
       shape: new planck.CircleShape(WHEEL_RADIUS),
       density: 1.0,
       friction: this.config.wheelFriction,
-      restitution: 0.08,
+      restitution: this.tuning.suspension.tireRestitution,
       filterGroupIndex: BIKE_GROUP_INDEX,
       userData: { tag: 'frontWheel' },
     });
-    this.setBodyMass(this.frontWheel, 10.5, planck.Vec2(0, 0), 10.5 * WHEEL_RADIUS * WHEEL_RADIUS * 0.65);
+    this.setBodyMass(
+      this.frontWheel,
+      this.tuning.vehicle.frontWheelMass,
+      planck.Vec2(0, 0),
+      this.tuning.vehicle.frontWheelMass * WHEEL_RADIUS * WHEEL_RADIUS * 0.65
+    );
 
     this.frontAxleJoint = this.world.createJoint(
       new planck.RevoluteJoint(
@@ -606,18 +785,24 @@ export class MotorcycleWorld {
       type: 'dynamic',
       position: rearAxleWorld,
       angularDamping: this.config.wheelAngularDamping,
-      linearDamping: 0.03,
+      linearDamping: 0.025,
+      bullet: true,
       userData: { tag: 'rearWheel' },
     });
     this.rearWheel.createFixture({
       shape: new planck.CircleShape(WHEEL_RADIUS),
       density: 1.0,
       friction: this.config.wheelFriction,
-      restitution: 0.08,
+      restitution: this.tuning.suspension.tireRestitution,
       filterGroupIndex: BIKE_GROUP_INDEX,
       userData: { tag: 'rearWheel' },
     });
-    this.setBodyMass(this.rearWheel, 11.5, planck.Vec2(0, 0), 11.5 * WHEEL_RADIUS * WHEEL_RADIUS * 0.68);
+    this.setBodyMass(
+      this.rearWheel,
+      this.tuning.vehicle.rearWheelMass,
+      planck.Vec2(0, 0),
+      this.tuning.vehicle.rearWheelMass * WHEEL_RADIUS * WHEEL_RADIUS * 0.68
+    );
 
     this.rearAxleJoint = this.world.createJoint(
       new planck.RevoluteJoint(
@@ -702,11 +887,11 @@ export class MotorcycleWorld {
       new planck.RevoluteJoint(
         {
           enableLimit: true,
-          lowerAngle: -0.68,
-          upperAngle: 0.68,
+          lowerAngle: -0.58,
+          upperAngle: 0.58,
           enableMotor: true,
           motorSpeed: 0,
-          maxMotorTorque: 260,
+          maxMotorTorque: this.tuning.vehicle.torsoMotorMaxTorque,
           collideConnected: false,
         },
         this.pelvis,
@@ -770,10 +955,15 @@ export class MotorcycleWorld {
     this.applyMassAndCoM();
     this.applyLiveJointParameters();
 
-    // Contact listeners for traction & Driver Down head impact
+    const isRagdollTag = (tag?: string): boolean =>
+      tag === 'ragdoll' || tag === 'head' || tag === 'torso' || tag === 'pelvis';
+
+    // Contact listeners for wheel traction, chassis overturn, fair head-impact, and ragdoll ground hits
     this.world.on('begin-contact', (contact) => {
-      const tagA = (contact.getFixtureA().getUserData() as { tag?: string } | null)?.tag;
-      const tagB = (contact.getFixtureB().getUserData() as { tag?: string } | null)?.tag;
+      const fixA = contact.getFixtureA();
+      const fixB = contact.getFixtureB();
+      const tagA = (fixA.getUserData() as { tag?: string } | null)?.tag;
+      const tagB = (fixB.getUserData() as { tag?: string } | null)?.tag;
       if ((tagA === 'frontWheel' && tagB === 'terrain') || (tagB === 'frontWheel' && tagA === 'terrain')) {
         this.frontContacts++;
       }
@@ -784,8 +974,36 @@ export class MotorcycleWorld {
         this.chassisContacts++;
       }
       if ((tagA === 'head' && tagB === 'terrain') || (tagB === 'head' && tagA === 'terrain')) {
-        if (this.simTime > 0.35 && !this.crashed) {
-          this.headImpactQueued = true;
+        this.headContacts++;
+        if (this.simTime > this.tuning.crashDetection.startupGraceSec && !this.crashed) {
+          const hv = this.head.getLinearVelocity();
+          const impactSpeed = Math.hypot(hv.x, hv.y);
+          if (impactSpeed >= this.tuning.crashDetection.headHardImpactSpeedMps) {
+            this.headImpactQueued = true;
+          }
+        }
+      }
+      if (this.crashed) {
+        const riderHitA = isRagdollTag(tagA) && tagB === 'terrain';
+        const riderHitB = isRagdollTag(tagB) && tagA === 'terrain';
+        if (riderHitA || riderHitB) {
+          this.ragdollGroundContacts++;
+          const body = riderHitA ? fixA.getBody() : fixB.getBody();
+          const v = body.getLinearVelocity();
+          const spd = Math.hypot(v.x, v.y);
+          if (spd > this.pendingRagdollImpactSpeed) {
+            this.pendingRagdollImpactSpeed = spd;
+          }
+          if (spd > 2.1 && this.ragdollDustCooldown <= 0) {
+            this.ragdollDustCooldown = 0.16;
+            const p = body.getPosition();
+            this.eventQueue.push({
+              type: 'landing',
+              x: p.x,
+              y: p.y,
+              intensity: Math.min(0.85, (spd - 1.6) / 8),
+            });
+          }
         }
       }
     });
@@ -802,14 +1020,29 @@ export class MotorcycleWorld {
       if ((tagA === 'chassis' && tagB === 'terrain') || (tagB === 'chassis' && tagA === 'terrain')) {
         this.chassisContacts = Math.max(0, this.chassisContacts - 1);
       }
+      if ((tagA === 'head' && tagB === 'terrain') || (tagB === 'head' && tagA === 'terrain')) {
+        this.headContacts = Math.max(0, this.headContacts - 1);
+      }
+      if (
+        (isRagdollTag(tagA) && tagB === 'terrain') ||
+        (isRagdollTag(tagB) && tagA === 'terrain')
+      ) {
+        this.ragdollGroundContacts = Math.max(0, this.ragdollGroundContacts - 1);
+      }
     });
 
     this.updateIKSolutions();
+    this.prevPose = this.capturePoseFrame();
+  }
+
+  public getDeathAnimState(): DeathAnimState {
+    return { ...this.deathAnim };
   }
 
   public triggerRagdollBailout(): void {
     if (this.crashed) return;
     this.crashed = true;
+    triggerDeathAnim(this.deathAnim);
     if (!this.gameOverReason) {
       this.gameOverReason = 'DRIVER_DOWN';
     }
@@ -822,12 +1055,12 @@ export class MotorcycleWorld {
       label: 'کله کردی!',
     });
 
-    // Spawn detached 2D crash body cleanly above road at Jamshid's body world position
+    // Keep detachedRider telemetry updated for existing physics/riderMotion consumers
     const seatHipWorld = this.chassis.getWorldPoint(
       planck.Vec2(CALIBRATED_SEAT_HIP.hipLocalX, CALIBRATED_SEAT_HIP.hipLocalY)
     );
     const bikeVel = this.chassis.getLinearVelocity();
-    const groundYAtSpawn = evaluateArcadeTerrainY(this.stageId, seatHipWorld.x);
+    const groundYAtSpawn = this.sampleTerrainY(seatHipWorld.x);
     this.detachedRider = createDetachedRiderBody(
       seatHipWorld.x,
       seatHipWorld.y,
@@ -838,6 +1071,7 @@ export class MotorcycleWorld {
       groundYAtSpawn
     );
 
+    // 1. Cleanly detach rider from motorcycle seat & handlebars
     if (this.seatSliderJoint) {
       this.world.destroyJoint(this.seatSliderJoint);
       this.seatSliderJoint = null;
@@ -851,101 +1085,205 @@ export class MotorcycleWorld {
       this.handSpringJoint = null;
     }
 
-    this.torsoHingeJoint.setMaxMotorTorque(6);
+    // 2. Relax waist & neck into damped ragdoll joints with anatomical limits
+    this.torsoHingeJoint.setLimits(-0.95, 1.05);
+    this.torsoHingeJoint.setMaxMotorTorque(4.5);
     this.torsoHingeJoint.setMotorSpeed(0);
-    this.neckHingeJoint.setMaxMotorTorque(3);
+    this.neckHingeJoint.setLimits(-0.68, 0.72);
+    this.neckHingeJoint.setMaxMotorTorque(2.8);
     this.neckHingeJoint.setMotorSpeed(0);
 
-    const shoulder = this.torso.getWorldPoint(planck.Vec2(0.03, 0.44));
-    const hip = this.pelvis.getWorldPoint(planck.Vec2(0, 0));
-    const riderVel = this.torso.getLinearVelocity();
+    // 3. Inherit motorcycle momentum + natural separation ejection impulse away from chassis
+    const dir = bikeVel.x >= -0.4 ? 1 : -1;
+    const ejectVx = bikeVel.x * 0.96 + dir * (1.55 + Math.min(2.2, Math.abs(bikeVel.x) * 0.14));
+    const ejectVy = Math.max(1.85, bikeVel.y * 0.45 + 2.35);
+    const bikeOmega = this.chassis.getAngularVelocity();
+    const baseSpin = clampNumber(
+      Math.abs(bikeOmega) > 0.6 ? bikeOmega * 0.85 : -dir * (2.6 + Math.min(2.2, Math.abs(bikeVel.x) * 0.15)),
+      -6.5,
+      6.5
+    );
 
-    const makeLimb = (start: Vec2Point, end: Vec2Point, mass: number, radius: number): planck.Body => {
+    const coreBodies = [this.pelvis, this.torso, this.head];
+    for (const b of coreBodies) {
+      b.setLinearVelocity(planck.Vec2(ejectVx, ejectVy));
+      b.setAngularDamping(0.85);
+      b.setLinearDamping(0.14);
+    }
+    this.pelvis.setAngularVelocity(baseSpin * 0.85);
+    this.torso.setAngularVelocity(baseSpin * 1.05);
+    this.head.setAngularVelocity(baseSpin * 1.25);
+
+    // 4. Spawn full bilateral articulated limbs (near right + far left arms & legs)
+    const shoulder = this.torso.getWorldPoint(planck.Vec2(0.03, 0.42));
+    const hip = this.pelvis.getWorldPoint(planck.Vec2(0, 0));
+    const leftShoulder = this.torso.getWorldPoint(planck.Vec2(0.01, 0.40));
+    const leftHip = this.pelvis.getWorldPoint(planck.Vec2(-0.02, 0.01));
+
+    const makeLimb = (
+      start: Vec2Point,
+      end: Vec2Point,
+      mass: number,
+      radius: number,
+      extraOmega: number
+    ): planck.Body => {
       const mid = planck.Vec2((start.x + end.x) * 0.5, (start.y + end.y) * 0.5);
-      const len = Math.max(0.1, Math.hypot(end.x - start.x, end.y - start.y));
+      const len = Math.max(0.12, Math.hypot(end.x - start.x, end.y - start.y));
       const angle = Math.atan2(end.y - start.y, end.x - start.x);
       const body = this.world.createBody({
         type: 'dynamic',
         position: mid,
         angle,
-        linearVelocity: riderVel.clone(),
-        angularDamping: 0.6,
-        linearDamping: 0.1,
+        linearVelocity: planck.Vec2(ejectVx, ejectVy),
+        angularVelocity: clampNumber(baseSpin + extraOmega, -8.5, 8.5),
+        angularDamping: 0.9,
+        linearDamping: 0.15,
       });
       body.createFixture({
-        shape: new planck.BoxShape(len * 0.48, radius),
+        shape: new planck.BoxShape(len * 0.46, radius),
         density: 1.0,
-        friction: 0.6,
-        restitution: 0.15,
+        friction: 0.72,
+        restitution: 0.12,
         filterGroupIndex: BIKE_GROUP_INDEX,
+        userData: { tag: 'ragdoll' },
       });
-      this.setBodyMass(body, mass, planck.Vec2(0, 0), (mass * len * len) / 12);
+      this.setBodyMass(body, mass, planck.Vec2(0, 0), (mass * len * len) / 11);
       return body;
     };
 
-    const upperArm = makeLimb(shoulder, this.currentArmIK.midPoint, 3.2, 0.055);
-    const forearm = makeLimb(this.currentArmIK.midPoint, this.currentArmIK.endPoint, 2.4, 0.048);
-    const thigh = makeLimb(hip, this.currentLegIK.midPoint, 6.2, 0.07);
-    const shin = makeLimb(this.currentLegIK.midPoint, this.currentLegIK.endPoint, 4.4, 0.055);
+    const addRagdollJoint = (
+      bodyA: planck.Body,
+      bodyB: planck.Body,
+      anchor: Vec2Point,
+      lowerAngle: number,
+      upperAngle: number,
+      dampingTorque: number
+    ): planck.RevoluteJoint => {
+      const j = this.world.createJoint(
+        new planck.RevoluteJoint(
+          {
+            enableLimit: true,
+            lowerAngle,
+            upperAngle,
+            enableMotor: true,
+            motorSpeed: 0,
+            maxMotorTorque: dampingTorque,
+            collideConnected: false,
+          },
+          bodyA,
+          bodyB,
+          planck.Vec2(anchor.x, anchor.y)
+        )
+      )!;
+      this.ragdollJoints.push(j);
+      return j;
+    };
 
-    this.world.createJoint(
-      new planck.RevoluteJoint(
-        { enableLimit: true, lowerAngle: -1.8, upperAngle: 1.4, collideConnected: false },
-        this.torso,
-        upperArm,
-        planck.Vec2(shoulder.x, shoulder.y)
-      )
-    );
-    this.world.createJoint(
-      new planck.RevoluteJoint(
-        { enableLimit: true, lowerAngle: -0.1, upperAngle: 2.3, collideConnected: false },
-        upperArm,
-        forearm,
-        planck.Vec2(this.currentArmIK.midPoint.x, this.currentArmIK.midPoint.y)
-      )
-    );
-    this.world.createJoint(
-      new planck.RevoluteJoint(
-        { enableLimit: true, lowerAngle: -1.4, upperAngle: 1.5, collideConnected: false },
-        this.pelvis,
-        thigh,
-        planck.Vec2(hip.x, hip.y)
-      )
-    );
-    this.world.createJoint(
-      new planck.RevoluteJoint(
-        { enableLimit: true, lowerAngle: -2.2, upperAngle: 0.1, collideConnected: false },
-        thigh,
-        shin,
-        planck.Vec2(this.currentLegIK.midPoint.x, this.currentLegIK.midPoint.y)
-      )
-    );
+    // Near-side (Right) arm & leg with natural asymmetric flail reaction
+    const upperArm = makeLimb(shoulder, this.currentArmIK.midPoint, 2.6, 0.052, 2.4 * dir);
+    const forearm = makeLimb(this.currentArmIK.midPoint, this.currentArmIK.endPoint, 2.0, 0.045, 3.1 * dir);
+    const thigh = makeLimb(hip, this.currentLegIK.midPoint, 4.8, 0.068, -1.8 * dir);
+    const shin = makeLimb(this.currentLegIK.midPoint, this.currentLegIK.endPoint, 3.6, 0.054, -2.5 * dir);
 
-    this.ragdollBodies = { upperArm, forearm, thigh, shin };
+    // Far-side (Left) arm & leg staggered slightly so both pairs swing independently on impact
+    const leftElbow: Vec2Point = {
+      x: this.currentArmIK.midPoint.x - 0.05,
+      y: this.currentArmIK.midPoint.y + 0.04,
+    };
+    const leftWrist: Vec2Point = {
+      x: this.currentArmIK.endPoint.x - 0.06,
+      y: this.currentArmIK.endPoint.y + 0.03,
+    };
+    const leftKnee: Vec2Point = {
+      x: this.currentLegIK.midPoint.x - 0.06,
+      y: this.currentLegIK.midPoint.y + 0.03,
+    };
+    const leftAnkle: Vec2Point = {
+      x: this.currentLegIK.endPoint.x - 0.07,
+      y: this.currentLegIK.endPoint.y + 0.02,
+    };
+
+    const leftUpperArm = makeLimb(leftShoulder, leftElbow, 2.4, 0.05, -2.1 * dir);
+    const leftForearm = makeLimb(leftElbow, leftWrist, 1.9, 0.044, -2.8 * dir);
+    const leftThigh = makeLimb(leftHip, leftKnee, 4.5, 0.065, 2.0 * dir);
+    const leftShin = makeLimb(leftKnee, leftAnkle, 3.4, 0.052, 2.4 * dir);
+
+    this.ragdollJoints = [];
+    // Right joints
+    addRagdollJoint(this.torso, upperArm, shoulder, -1.9, 1.5, 2.6);
+    addRagdollJoint(upperArm, forearm, this.currentArmIK.midPoint, -0.15, 2.25, 1.8);
+    addRagdollJoint(this.pelvis, thigh, hip, -1.45, 1.55, 3.4);
+    addRagdollJoint(thigh, shin, this.currentLegIK.midPoint, -2.2, 0.12, 2.4);
+    // Left joints
+    addRagdollJoint(this.torso, leftUpperArm, leftShoulder, -1.9, 1.5, 2.4);
+    addRagdollJoint(leftUpperArm, leftForearm, leftElbow, -0.15, 2.25, 1.7);
+    addRagdollJoint(this.pelvis, leftThigh, leftHip, -1.45, 1.55, 3.2);
+    addRagdollJoint(leftThigh, leftShin, leftKnee, -2.2, 0.12, 2.2);
+
+    this.ragdollBodies = {
+      upperArm,
+      forearm,
+      thigh,
+      shin,
+      leftUpperArm,
+      leftForearm,
+      leftThigh,
+      leftShin,
+    };
   }
 
   public step(dt: number, input: ControlInput): void {
     const safeDt = Math.min(Math.max(dt, 0.001), 1 / 30);
+    // Capture pre-step rigid body transforms for exact sub-frame render interpolation
+    this.prevPose = this.capturePoseFrame();
     this.simTime += safeDt;
-
-    if (this.headImpactQueued) {
-      this.headImpactQueued = false;
-      this.triggerRagdollBailout();
-    }
-
-    // Check inverted chassis crush onto driver
-    if (!this.crashed && this.simTime > 0.5 && this.chassisContacts > 0) {
-      let deg = ((this.chassis.getAngle() * 180) / Math.PI) % 360;
-      if (deg > 180) deg -= 360;
-      if (deg < -180) deg += 360;
-      if (Math.abs(deg) > 132) {
-        this.triggerRagdollBailout();
-      }
-    }
 
     const frontGrounded = this.frontContacts > 0;
     const rearGrounded = this.rearContacts > 0;
     const anyGrounded = frontGrounded || rearGrounded;
+
+    // Sample local terrain tangent beneath motorcycle
+    const bikePosNow = this.chassis.getPosition();
+    const gL = this.sampleTerrainY(bikePosNow.x - 0.78);
+    const gR = this.sampleTerrainY(bikePosNow.x + 0.78);
+    const terrainSlopeRad = Math.atan2(gR - gL, 1.56);
+    this.lastTerrainSlopeRad = terrainSlopeRad;
+    const pitchRelSlopeRad = normalizeAngleRad(this.chassis.getAngle() - terrainSlopeRad);
+    const pitchRelSlopeDeg = (pitchRelSlopeRad * 180) / Math.PI;
+
+    // 0. Fair & predictable crash / death detection (NEVER kills for temporary airborne flips!)
+    const crashCfg = this.tuning.crashDetection;
+    if (!this.crashed && this.simTime > crashCfg.startupGraceSec) {
+      if (this.headContacts > 0) {
+        this.headContactTimer += safeDt;
+        if (this.headImpactQueued || this.headContactTimer >= crashCfg.headContactGraceSec) {
+          this.headImpactQueued = false;
+          this.triggerRagdollBailout();
+        }
+      } else {
+        this.headContactTimer = 0;
+        if (this.headImpactQueued) {
+          this.headImpactQueued = false;
+          this.triggerRagdollBailout();
+        }
+      }
+
+      if (!this.crashed && this.chassisContacts > 0 && Math.abs(pitchRelSlopeDeg) > crashCfg.invertedAngleDeg) {
+        this.overturnTimer += safeDt;
+        const downImpactSpeed = Math.max(0, -this.chassis.getLinearVelocity().y);
+        if (
+          this.overturnTimer >= crashCfg.sustainedOverturnSec ||
+          downImpactSpeed >= crashCfg.hardInvertedImpactVyMps
+        ) {
+          this.triggerRagdollBailout();
+        }
+      } else {
+        this.overturnTimer = Math.max(0, this.overturnTimer - safeDt * 2.5);
+      }
+    } else {
+      this.headImpactQueued = false;
+    }
+
     const hasFuel = this.fuelPct > 0.05;
     const activeRun = !this.crashed && this.gameOverReason === null;
 
@@ -964,96 +1302,293 @@ export class MotorcycleWorld {
       }
     }
 
-    const effectiveThrottle = activeRun && hasFuel ? input.throttle : 0;
-    const effectiveBrake = activeRun ? input.brake : 0;
-    this.lastThrottleActive = effectiveThrottle > 0.05;
+    // 2. Landing recovery state & progressive damping management
+    if (this.landingRecoveryTimer > 0) {
+      this.landingRecoveryTimer = Math.max(0, this.landingRecoveryTimer - safeDt);
+      if (this.landingRecoveryTimer <= 0 && this.landingDampingActive) {
+        this.landingDampingActive = false;
+        this.applyLiveJointParameters(0);
+      }
+    }
+    if (!anyGrounded && this.landingDampingActive) {
+      this.landingRecoveryTimer = 0;
+      this.landingDampingActive = false;
+      this.applyLiveJointParameters(0);
+    }
 
-    // Arcade dual-action pitch: Gas -> nose UP / Backflip (-1), Brake -> nose DOWN / Frontflip (+1)
+    this.vehicleState = classifyVehicleGroundState(
+      frontGrounded,
+      rearGrounded,
+      this.landingRecoveryTimer
+    );
+
+    const rawThrottle = activeRun && hasFuel ? clampNumber(input.throttle, 0, 1) : 0;
+    const rawBrake = activeRun ? clampNumber(input.brake, 0, 1) : 0;
+
+    // Smooth progressive throttle & brake ramps (eliminates harsh binary torque spikes)
+    this.throttleSmoothed = stepInputRamp(
+      this.throttleSmoothed,
+      rawThrottle,
+      this.tuning.engine.throttleRampUpRate,
+      this.tuning.engine.throttleRampDownRate,
+      safeDt
+    );
+    this.brakeSmoothed = stepInputRamp(
+      this.brakeSmoothed,
+      rawBrake,
+      this.tuning.braking.brakeRampUpRate,
+      this.tuning.braking.brakeRampDownRate,
+      safeDt
+    );
+    this.lastThrottleActive = this.throttleSmoothed > 0.05;
+
+    // Arcade dual-action pitch intent: Gas -> nose UP / Backflip (-1), Brake -> nose DOWN / Frontflip (+1)
     let effectiveLean = input.lean;
     if (Math.abs(effectiveLean) < 0.01 && activeRun) {
-      if (effectiveThrottle > 0.05 && effectiveBrake < 0.05) {
-        effectiveLean = -1.0 * effectiveThrottle; // Gas -> nose up / backflip (CCW on screen)
-      } else if (effectiveBrake > 0.05 && effectiveThrottle < 0.05) {
-        effectiveLean = 1.0 * effectiveBrake; // Brake -> nose down / frontflip (CW on screen)
+      if (rawThrottle > 0.05 && rawBrake < 0.05) {
+        effectiveLean = -rawThrottle;
+      } else if (rawBrake > 0.05 && rawThrottle < 0.05) {
+        effectiveLean = rawBrake;
       }
     }
 
-    // Keep chassis angular damping low in mid-air so 360° flips complete smoothly without sluggishness
-    this.chassis.setAngularDamping(anyGrounded ? 0.36 : 0.08);
+    // Fast responsive air-control input ramp (active immediately when airborne)
+    const airLeanTarget = !anyGrounded && activeRun ? clampNumber(effectiveLean, -1, 1) : 0;
+    const airAlpha = 1 - Math.exp(-this.tuning.airControl.inputRampRate * safeDt);
+    this.airLeanSmoothed += (airLeanTarget - this.airLeanSmoothed) * airAlpha;
 
-    // 2. Drivetrain & Arcade Torque
+    // State-aware chassis angular damping (low in air to preserve flip momentum, firm on ground & landing)
+    if (this.vehicleState === 'AIRBORNE') {
+      this.chassis.setAngularDamping(this.tuning.airControl.airborneAngularDamping);
+    } else if (this.vehicleState === 'LANDING_RECOVERY') {
+      this.chassis.setAngularDamping(this.tuning.landing.landingAngularDamping);
+    } else {
+      this.chassis.setAngularDamping(this.tuning.groundStability.groundedAngularDamping);
+    }
+
+    // Reset per-step diagnostics accumulators
+    this.lastEngineTorqueNm = 0;
+    this.lastTractionAssistN = 0;
+    this.lastBrakeTorqueNm = 0;
+    this.lastGroundStabTorqueNm = 0;
+    this.lastAirControlTorqueNm = 0;
+
+    // 3. Separated Drivetrain, Braking/Reverse, Rider Torso, Ground Stability, and Mid-Air Control
+    const chassisVel = this.chassis.getLinearVelocity();
+    const cosSlope = Math.cos(terrainSlopeRad);
+    const sinSlope = Math.sin(terrainSlopeRad);
+    const forwardTangentSpeed = chassisVel.x * cosSlope + chassisVel.y * sinSlope;
+
     if (activeRun) {
-      if (effectiveThrottle > 0.01) {
-        const targetOmega = -this.config.maxWheelSpeed * effectiveThrottle;
-        const torque = this.config.rearMotorTorque * effectiveThrottle;
-        this.rearAxleJoint.setMotorSpeed(targetOmega);
-        this.rearAxleJoint.setMaxMotorTorque(torque);
+      const engCfg = this.tuning.engine;
+      const brkCfg = this.tuning.braking;
+
+      if (this.throttleSmoothed > 0.01 && rawBrake < 0.05) {
+        const speedRatio = clampNumber(
+          Math.max(0, forwardTangentSpeed) / Math.max(8, engCfg.maxVehicleSpeedMps),
+          0,
+          1.15
+        );
+        const torqueCurveMult = evaluateEngineTorqueCurve(speedRatio, engCfg);
+        const totalDriveTorque = this.config.rearMotorTorque * this.throttleSmoothed * torqueCurveMult;
+        this.lastEngineTorqueNm = totalDriveTorque;
+
+        // Progressive wheelie torque softening ONLY if already high in a wheelie on rear wheel
+        const wheelieSoften =
+          rearGrounded && !frontGrounded && pitchRelSlopeRad > 0.42
+            ? Math.max(0.58, 1 - (pitchRelSlopeRad - 0.42) * 0.65)
+            : 1.0;
+
+        // 3A. Rear-wheel axle motor (produces authentic wheel spin & moderate natural weight transfer)
+        const rearWheelMotorTorque = totalDriveTorque * engCfg.rearWheelMotorShare * wheelieSoften;
+        let targetWheelOmega = -this.config.maxWheelSpeed * Math.max(0.35, this.throttleSmoothed);
+        if (rearGrounded) {
+          const groundMatchedOmega = -(Math.max(2.2, Math.abs(forwardTangentSpeed)) / WHEEL_RADIUS);
+          const slipCappedOmega = groundMatchedOmega * engCfg.wheelSlipLimitRatio - 8.5;
+          targetWheelOmega = Math.max(targetWheelOmega, slipCappedOmega);
+        }
+
+        this.rearAxleJoint.setMotorSpeed(targetWheelOmega);
+        this.rearAxleJoint.setMaxMotorTorque(rearWheelMotorTorque);
         this.frontAxleJoint.setMotorSpeed(0);
-        this.frontAxleJoint.setMaxMotorTorque(2);
-        this.lastRearTorqueNm = torque;
-      } else if (effectiveBrake > 0.01) {
-        const vx = this.chassis.getLinearVelocity().x;
-        if (vx > 0.8) {
+        this.frontAxleJoint.setMaxMotorTorque(1.5);
+        this.lastRearTorqueNm = rearWheelMotorTorque;
+
+        // 3B. CoM-aligned tangential traction force (strictly when rear wheel grips ground!)
+        // Delivers crisp Hill Climb Racing acceleration & hill-climbing punch without dumping
+        // unrealistic excessive reaction torque into backward chassis rotation.
+        if (rearGrounded) {
+          const gripFactor = clampNumber(this.config.wheelFriction / 1.68, 0.55, 1.45);
+          const normalFactor = clampNumber(cosSlope, 0.45, 1.0);
+          const speedLimitFade =
+            forwardTangentSpeed > engCfg.maxVehicleSpeedMps * 0.92
+              ? clampNumber(
+                  1 - (forwardTangentSpeed - engCfg.maxVehicleSpeedMps * 0.92) / 3.5,
+                  0.15,
+                  1
+                )
+              : 1.0;
+          const tangentForceN =
+            ((totalDriveTorque * engCfg.tractionAssistShare) / WHEEL_RADIUS) *
+            gripFactor *
+            normalFactor *
+            engCfg.groundTractionMultiplier *
+            speedLimitFade;
+          this.chassis.applyForceToCenter(
+            planck.Vec2(cosSlope * tangentForceN, sinSlope * tangentForceN),
+            true
+          );
+          // Progressive real-world tire-patch weight transfer (scales quadratically with throttle so
+          // gentle/normal throttle stays planted while pinned full throttle & steep climbs lift the front naturally;
+          // slope-aware ceiling + high-pitch fadeout ensures high Engine upgrades (lvl 1-10) deliver stronger
+          // forward acceleration without overwhelming the wheelie envelope on flat terrain)
+          const uphillTransferBonus = clampNumber((sinSlope - 0.10) / 0.35, 0, 1);
+          const weightTransferCapNm = 260 + uphillTransferBonus * 210;
+          const pitchTransferFade =
+            pitchRelSlopeRad > 0.22
+              ? clampNumber(1 - (pitchRelSlopeRad - 0.22) / 0.28, 0, 1)
+              : 1.0;
+          const transferScale = this.throttleSmoothed * this.throttleSmoothed * wheelieSoften * pitchTransferFade;
+          const weightTransferTorqueNm = Math.min(
+            weightTransferCapNm,
+            tangentForceN * engCfg.wheelieWeightTransferLeverM * transferScale
+          );
+          if (weightTransferTorqueNm > 0.5) {
+            this.chassis.applyTorque(weightTransferTorqueNm, true);
+          }
+          this.lastTractionAssistN = tangentForceN;
+        }
+      } else if (this.brakeSmoothed > 0.01) {
+        if (forwardTangentSpeed > 0.55) {
+          // Progressive front+rear wheel braking (reduces front bias if nose dips to prevent stoppie flip)
+          const antiStoppieScale =
+            pitchRelSlopeRad < -0.08
+              ? clampNumber(1 - Math.abs(pitchRelSlopeRad + 0.08) * 2.2, 0.35, 1)
+              : 1.0;
+          const rearBrakeNm = this.config.rearMotorTorque * brkCfg.rearBrakeTorqueRatio * this.brakeSmoothed;
+          const frontBrakeNm =
+            this.config.rearMotorTorque *
+            brkCfg.frontBrakeTorqueRatio *
+            this.brakeSmoothed *
+            antiStoppieScale;
+
           this.rearAxleJoint.setMotorSpeed(0);
-          this.rearAxleJoint.setMaxMotorTorque(this.config.rearMotorTorque * 0.72 * effectiveBrake);
+          this.rearAxleJoint.setMaxMotorTorque(rearBrakeNm);
           this.frontAxleJoint.setMotorSpeed(0);
-          this.frontAxleJoint.setMaxMotorTorque(this.config.rearMotorTorque * 0.92 * effectiveBrake);
-          this.lastRearTorqueNm = -this.config.rearMotorTorque * 0.72 * effectiveBrake;
+          this.frontAxleJoint.setMaxMotorTorque(frontBrakeNm);
+          this.lastRearTorqueNm = -rearBrakeNm;
+          this.lastBrakeTorqueNm = rearBrakeNm + frontBrakeNm;
+
+          // Smooth CoM-aligned ground braking drag so deceleration is crisp and predictable
+          if (anyGrounded) {
+            const wheelContactCount = (frontGrounded ? 0.5 : 0) + (rearGrounded ? 0.5 : 0);
+            const brakeDragN =
+              this.config.chassisMass * 5.6 * this.brakeSmoothed * wheelContactCount * clampNumber(cosSlope, 0.45, 1);
+            this.chassis.applyForceToCenter(
+              planck.Vec2(-cosSlope * brakeDragN, -sinSlope * brakeDragN),
+              true
+            );
+          }
         } else if (hasFuel) {
-          // Reverse gear when stopped (if fuel remains)
-          this.rearAxleJoint.setMotorSpeed(15 * effectiveBrake);
-          this.rearAxleJoint.setMaxMotorTorque(this.config.rearMotorTorque * 0.5 * effectiveBrake);
+          // Clean reverse gear when nearly stopped (never conflicts with forward drivetrain)
+          const revTorque = this.config.rearMotorTorque * brkCfg.reverseTorqueRatio * this.brakeSmoothed;
+          this.rearAxleJoint.setMotorSpeed(brkCfg.reverseSpeedRadSec * this.brakeSmoothed);
+          this.rearAxleJoint.setMaxMotorTorque(revTorque);
           this.frontAxleJoint.setMotorSpeed(0);
-          this.frontAxleJoint.setMaxMotorTorque(2);
-          this.lastRearTorqueNm = -this.config.rearMotorTorque * 0.5 * effectiveBrake;
+          this.frontAxleJoint.setMaxMotorTorque(1.5);
+          this.lastRearTorqueNm = -revTorque;
+          this.lastBrakeTorqueNm = revTorque;
         } else {
           this.rearAxleJoint.setMotorSpeed(0);
-          this.rearAxleJoint.setMaxMotorTorque(4);
-          this.frontAxleJoint.setMaxMotorTorque(4);
+          this.rearAxleJoint.setMaxMotorTorque(brkCfg.engineBrakingTorqueNm);
+          this.frontAxleJoint.setMotorSpeed(0);
+          this.frontAxleJoint.setMaxMotorTorque(brkCfg.engineBrakingTorqueNm);
           this.lastRearTorqueNm = 0;
         }
       } else {
-        // Freewheel coasting (crucial when coasting out of fuel into a fuel can!)
+        // Freewheel coasting with gentle engine braking (allows coasting out of fuel into fuel cans)
         this.rearAxleJoint.setMotorSpeed(0);
-        this.rearAxleJoint.setMaxMotorTorque(3);
+        this.rearAxleJoint.setMaxMotorTorque(brkCfg.engineBrakingTorqueNm);
         this.frontAxleJoint.setMotorSpeed(0);
         this.frontAxleJoint.setMaxMotorTorque(1.5);
         this.lastRearTorqueNm = 0;
       }
 
-      // 3. Rider Torso PD Servo & Expressive Bobbing Head
+      // 3C. Rider Torso PD Servo & Expressive Bobbing Head (gentler torque avoids chassis kickback)
       const maxLeanRad = (this.config.maxLeanDeg * Math.PI) / 180;
-      const targetTorsoAngle = -effectiveLean * maxLeanRad;
+      const targetTorsoAngle = -effectiveLean * maxLeanRad * (anyGrounded ? 0.35 : 0.22);
       const torsoErr = targetTorsoAngle - this.torsoHingeJoint.getJointAngle();
-      this.torsoHingeJoint.setMotorSpeed(Math.max(-9, Math.min(9, torsoErr * 10.5)));
-      this.torsoHingeJoint.setMaxMotorTorque(260);
+      this.torsoHingeJoint.setMotorSpeed(clampNumber(torsoErr * 6.5, -5.5, 5.5));
+      this.torsoHingeJoint.setMaxMotorTorque(this.tuning.vehicle.torsoMotorMaxTorque);
 
-      // Expressive springy head bob (softer neck motor so head visibly nods over crests!)
       const headErr = -this.neckHingeJoint.getJointAngle();
-      this.neckHingeJoint.setMotorSpeed(Math.max(-5, Math.min(5, headErr * 5.8)));
-      this.neckHingeJoint.setMaxMotorTorque(22);
+      this.neckHingeJoint.setMotorSpeed(clampNumber(headErr * 5.8, -5, 5));
+      this.neckHingeJoint.setMaxMotorTorque(20);
 
       if (this.seatSpringJoint) {
         this.seatSpringJoint.setLength(input.pump ? 0.05 : 0.14);
       }
 
-      // Weight-shift & mid-air flip pitch control torque (Planck Y-up: +torque = CCW on screen = Backflip)
-      if (Math.abs(effectiveLean) > 0.01) {
-        const mult = anyGrounded ? 0.85 : effectiveLean < 0 ? 1.95 : 1.85;
-        this.chassis.applyTorque(-effectiveLean * this.config.leanTorque * mult, true);
-
-        const omega = this.chassis.getAngularVelocity();
-        if (!anyGrounded && Math.abs(omega) > 8.4) {
-          this.chassis.setAngularVelocity(Math.sign(omega) * 8.4);
+      // 3D. Strictly Separated Pitch Control: Air Control (AIRBORNE) vs Ground Stability (GROUNDED)
+      const omega = this.chassis.getAngularVelocity();
+      if (!anyGrounded) {
+        const airTorque = computeAirControlTorque(
+          {
+            airborne: true,
+            leanInput: this.airLeanSmoothed,
+            angularVelRadSec: omega,
+            airTorqueScaleNm: this.config.leanTorque,
+            airTimeSec: this.airTimeSec,
+          },
+          this.tuning.airControl
+        );
+        if (Math.abs(airTorque) > 0.01) {
+          this.chassis.applyTorque(airTorque, true);
         }
-      } else if (!anyGrounded) {
-        // Gentle mid-air rotational stability without killing flip momentum
-        this.chassis.applyTorque(-this.chassis.getAngularVelocity() * 3.5, true);
+        this.lastAirControlTorqueNm = airTorque;
+        this.lastGroundStabTorqueNm = 0;
+      } else {
+        const gAhead = this.sampleTerrainY(bikePosNow.x + 2.1);
+        const slopeAheadRad = Math.atan2(gAhead - gR, 1.32);
+        const crestDropRad = Math.max(0, terrainSlopeRad - slopeAheadRad);
+        const normalVelMps = -chassisVel.x * sinSlope + chassisVel.y * cosSlope;
+
+        const engineScale = Math.max(1, this.config.rearMotorTorque / 340);
+        const scaledStabTuning =
+          engineScale > 1.02
+            ? {
+                ...this.tuning.groundStability,
+                wheelieProportionalGain: this.tuning.groundStability.wheelieProportionalGain * engineScale,
+                wheelieHardGain: this.tuning.groundStability.wheelieHardGain * engineScale,
+                maxCorrectionTorqueNm: this.tuning.groundStability.maxCorrectionTorqueNm * engineScale,
+              }
+            : this.tuning.groundStability;
+
+        const stabTorque = computeGroundStabilityTorque(
+          {
+            frontGrounded,
+            rearGrounded,
+            pitchRelativeToSlopeRad: pitchRelSlopeRad,
+            terrainSlopeRad,
+            crestDropRad,
+            angularVelRadSec: omega,
+            normalVelMps,
+            throttleSmoothed: this.throttleSmoothed,
+            brakeSmoothed: this.brakeSmoothed,
+            leanInput: effectiveLean,
+            leanTorqueNm: this.config.leanTorque,
+          },
+          scaledStabTuning
+        );
+        if (Math.abs(stabTorque) > 0.01) {
+          this.chassis.applyTorque(stabTorque, true);
+        }
+        this.lastGroundStabTorqueNm = stabTorque;
+        this.lastAirControlTorqueNm = 0;
       }
 
       if (input.pump && anyGrounded) {
-        const vel = this.chassis.getLinearVelocity();
-        if (vel.y < 1.8) {
+        if (chassisVel.y < 1.8) {
           this.chassis.applyForceToCenter(planck.Vec2(0, this.config.chassisMass * 12), true);
         }
       }
@@ -1063,9 +1598,13 @@ export class MotorcycleWorld {
       this.lastRearTorqueNm = 0;
     }
 
-    // 4. Step Box2D World with high solver iterations so front fork & wheel joints never separate
+    // 4. Step Box2D World with high solver iterations for rock-solid joints & terrain collision
     const prevVy = this.chassis.getLinearVelocity().y;
-    this.world.step(safeDt, 16, 12);
+    this.world.step(
+      safeDt,
+      this.tuning.velocityIterations,
+      this.tuning.positionIterations
+    );
     this.enforceFrontWheelConstraint();
 
     // 4B. Update Jamshid's seat-pivot inertia lean (while mounted) or detached 2D tumble physics (when crashed)
@@ -1074,20 +1613,77 @@ export class MotorcycleWorld {
     this.prevForwardVelX = curVelX;
     if (!this.crashed) {
       this.riderVisualLeanRad = stepRiderVisualLeanRad({
-        throttle: effectiveThrottle,
-        brake: effectiveBrake,
+        throttle: this.throttleSmoothed,
+        brake: this.brakeSmoothed,
         grounded: anyGrounded,
         forwardAccelMps2: forwardAccel,
         currentLeanRad: this.riderVisualLeanRad,
         dt: safeDt,
       });
-    } else if (this.detachedRider?.active) {
-      stepDetachedRiderBody(
-        this.detachedRider,
-        safeDt,
-        this.config.gravity,
-        (wx) => evaluateArcadeTerrainY(this.stageId, wx)
+    } else {
+      if (this.ragdollDustCooldown > 0) {
+        this.ragdollDustCooldown = Math.max(0, this.ragdollDustCooldown - safeDt);
+      }
+      if (this.detachedRider?.active) {
+        stepDetachedRiderBody(
+          this.detachedRider,
+          safeDt,
+          this.config.gravity,
+          (wx) => this.sampleTerrainY(wx)
+        );
+      }
+      // Step 7-phase Death Animation State Machine & apply anti-jitter damping + omega caps to ragdoll
+      const tv = this.torso.getLinearVelocity();
+      const pv = this.pelvis.getLinearVelocity();
+      const bodySpeed = Math.max(Math.hypot(tv.x, tv.y), Math.hypot(pv.x, pv.y));
+      const bodyOmega = Math.max(
+        Math.abs(this.torso.getAngularVelocity()),
+        Math.abs(this.pelvis.getAngularVelocity()),
+        Math.abs(this.head.getAngularVelocity())
       );
+      stepDeathAnimState(this.deathAnim, {
+        dt: safeDt,
+        anyBodyGrounded: this.ragdollGroundContacts > 0,
+        newImpactSpeedMps: this.pendingRagdollImpactSpeed,
+        bodyLinearSpeedMps: bodySpeed,
+        bodyAngularSpeedRadSec: bodyOmega,
+      });
+      this.pendingRagdollImpactSpeed = 0;
+
+      const dampScale = this.deathAnim.ragdollDampingScale;
+      const allRagBodies: planck.Body[] = this.ragdollBodies
+        ? [
+            this.pelvis,
+            this.torso,
+            this.head,
+            this.ragdollBodies.upperArm,
+            this.ragdollBodies.forearm,
+            this.ragdollBodies.thigh,
+            this.ragdollBodies.shin,
+            this.ragdollBodies.leftUpperArm,
+            this.ragdollBodies.leftForearm,
+            this.ragdollBodies.leftThigh,
+            this.ragdollBodies.leftShin,
+          ]
+        : [this.pelvis, this.torso, this.head];
+
+      const maxLimbOmega = dampScale > 1.8 ? 5.5 : 10.5;
+      for (let i = 0; i < allRagBodies.length; i++) {
+        const b = allRagBodies[i];
+        b.setAngularDamping(0.9 * dampScale);
+        b.setLinearDamping(0.14 * dampScale);
+        const w = b.getAngularVelocity();
+        if (w > maxLimbOmega) b.setAngularVelocity(maxLimbOmega);
+        else if (w < -maxLimbOmega) b.setAngularVelocity(-maxLimbOmega);
+      }
+      if (dampScale > 1.35) {
+        const jTorque = 3.2 * dampScale;
+        this.torsoHingeJoint.setMaxMotorTorque(4.5 * dampScale);
+        this.neckHingeJoint.setMaxMotorTorque(2.8 * dampScale);
+        for (let i = 0; i < this.ragdollJoints.length; i++) {
+          this.ragdollJoints[i].setMaxMotorTorque(jTorque);
+        }
+      }
     }
 
     // 5. Stream endless terrain ahead of motorcycle
@@ -1098,7 +1694,7 @@ export class MotorcycleWorld {
     this.chainPhase += this.rearWheel.getAngularVelocity() * safeDt * WHEEL_RADIUS;
     const targetRpm = !activeRun || !hasFuel
       ? 0.04
-      : Math.min(1, 0.12 + effectiveThrottle * 0.42 + (wheelOmega / Math.max(15, this.config.maxWheelSpeed)) * 0.56);
+      : Math.min(1, 0.12 + this.throttleSmoothed * 0.42 + (wheelOmega / Math.max(15, this.config.maxWheelSpeed)) * 0.56);
     this.smoothRpm += (targetRpm - this.smoothRpm) * (1 - Math.exp(-safeDt * 11));
 
     // 7. Distance tracking
@@ -1107,13 +1703,41 @@ export class MotorcycleWorld {
       this.maxDistanceM = dist;
     }
 
-    // 8. Landing impact, Airtime, Flips & Wheelie stunt detection
+    // 8. Landing impact absorption, Airtime, Flips & Wheelie stunt detection
     const chassisPos = this.chassis.getPosition();
     const chassisAngle = this.chassis.getAngle();
+    const postFrontGrounded = this.frontContacts > 0;
+    const postRearGrounded = this.rearContacts > 0;
+    const postAnyGrounded = postFrontGrounded || postRearGrounded;
 
-    if (anyGrounded && !this.wasGrounded) {
+    if (postAnyGrounded && !this.wasGrounded) {
       // Just touched down from a jump!
       const impactSpeed = Math.max(0, -prevVy);
+      const landCfg = this.tuning.landing;
+
+      if (this.airTimeSec >= landCfg.minAirTimeForRecoverySec) {
+        // Trigger smooth physical landing shock absorption (never snaps or teleports!)
+        this.landingRecoveryTimer = landCfg.recoveryDurationSec;
+        if (!this.landingDampingActive) {
+          this.landingDampingActive = true;
+          this.applyLiveJointParameters(this.tuning.suspension.landingImpactExtraDamping);
+        }
+
+        // Absorb excessive landing pitch angular velocity smoothly
+        const curOmega = this.chassis.getAngularVelocity();
+        if (Math.abs(curOmega) > 1.8) {
+          this.chassis.setAngularVelocity(curOmega * (1 - landCfg.impactOmegaDampFactor));
+        }
+
+        // Prevent exaggerated upward rebound bounce after flat impact
+        const postVel = this.chassis.getLinearVelocity();
+        if (impactSpeed > 2.2 && postVel.y > landCfg.maxLandingReboundVyMps) {
+          this.chassis.setLinearVelocity(
+            planck.Vec2(postVel.x, landCfg.maxLandingReboundVyMps)
+          );
+        }
+      }
+
       if (impactSpeed > 2.6) {
         this.eventQueue.push({
           type: 'landing',
@@ -1122,15 +1746,16 @@ export class MotorcycleWorld {
           intensity: Math.min(1, (impactSpeed - 2.2) / 9),
         });
       }
-      if (!this.crashed && this.airTimeSec >= 1.2) {
-        const airBonus = Math.min(2500, Math.round(this.airTimeSec * 800 / 100) * 100);
+      if (!this.crashed && this.airTimeSec >= 1.4) {
+        const airBonus = AIRTIME_REWARD_COINS;
         this.runCoins += airBonus;
         this.stuntBonusCoins += airBonus;
         this.eventQueue.push({
           type: 'stunt',
+          stuntKind: 'airtime',
           x: chassisPos.x,
           y: chassisPos.y + 1.1,
-          label: `پرواز بلند! +${formatPersianNumber(airBonus)}`,
+          label: `${APP_STRINGS.hud.airtimePopup} +${formatPersianNumber(airBonus)}`,
           value: airBonus,
         });
       }
@@ -1138,7 +1763,18 @@ export class MotorcycleWorld {
       this.cumulativeAirAngle = 0;
     }
 
-    if (!anyGrounded && activeRun) {
+    if (!postAnyGrounded) {
+      this.vehicleState = 'AIRBORNE';
+      this.lastGroundStabTorqueNm = 0;
+    } else {
+      this.vehicleState = classifyVehicleGroundState(
+        postFrontGrounded,
+        postRearGrounded,
+        this.landingRecoveryTimer
+      );
+    }
+
+    if (!postAnyGrounded && activeRun) {
       this.airTimeSec += safeDt;
       const dAngle = chassisAngle - this.lastChassisAngle;
       this.cumulativeAirAngle += dAngle;
@@ -1147,43 +1783,69 @@ export class MotorcycleWorld {
         const isBackflip = this.cumulativeAirAngle > 0; // CCW (+angle) = backflip in Y-up facing +X
         this.flipsCount += 1;
         this.cumulativeAirAngle = 0;
-        const bonus = 1000;
+        const bonus = FLIP_REWARD_COINS;
         this.runCoins += bonus;
         this.stuntBonusCoins += bonus;
         this.eventQueue.push({
           type: 'stunt',
+          stuntKind: 'flip',
           x: chassisPos.x,
           y: chassisPos.y + 1.25,
           label: isBackflip
-            ? `پشتک! +${formatPersianNumber(bonus)}`
-            : `وارو! +${formatPersianNumber(bonus)}`,
+            ? `${APP_STRINGS.hud.backflipPopup} +${formatPersianNumber(bonus)}`
+            : `${APP_STRINGS.hud.frontflipPopup} +${formatPersianNumber(bonus)}`,
           value: bonus,
         });
       }
     }
 
-    // Wheelie streak detection (rear wheel grounded, front wheel lifted, moving forward)
-    if (activeRun && rearGrounded && !frontGrounded && this.chassis.getLinearVelocity().x > 2.2) {
+    // Rebalanced single-shot wheelie detection:
+    // Rear wheel grounded, front wheel cleanly lifted (>= 7.5° nose-up vs slope), moving forward.
+    // Awards strictly 20 coins ONCE per sustained wheelie with cooldown & touchdown reset.
+    const postPitchRelSlopeDeg =
+      (normalizeAngleRad(chassisAngle - this.lastTerrainSlopeRad) * 180) / Math.PI;
+    const isWheeliePosture =
+      activeRun &&
+      postRearGrounded &&
+      !postFrontGrounded &&
+      postPitchRelSlopeDeg >= 7.5 &&
+      this.chassis.getLinearVelocity().x > 1.8;
+
+    if (isWheeliePosture) {
+      this.wheelieTouchdownSec = 0;
       this.wheelieTimeSec += safeDt;
-      if (this.wheelieTimeSec - this.wheelieAwardedSec >= 2.0) {
-        this.wheelieAwardedSec = this.wheelieTimeSec;
-        const bonus = 500;
+      if (
+        !this.wheelieAwardedThisLift &&
+        this.wheelieTimeSec >= 1.15 &&
+        this.simTime - this.lastWheelieRewardTime >= 2.0
+      ) {
+        this.wheelieAwardedThisLift = true;
+        this.lastWheelieRewardTime = this.simTime;
+        this.wheeliesCount += 1;
+        const bonus = WHEELIE_REWARD_COINS;
         this.runCoins += bonus;
         this.stuntBonusCoins += bonus;
         this.eventQueue.push({
           type: 'stunt',
+          stuntKind: 'wheelie',
           x: chassisPos.x,
           y: chassisPos.y + 1.15,
-          label: `تک‌چرخ! +${formatPersianNumber(bonus)}`,
+          label: `${APP_STRINGS.hud.wheeliePopup} +${formatPersianNumber(bonus)}`,
           value: bonus,
         });
       }
+    } else if (postFrontGrounded || !activeRun) {
+      this.wheelieTouchdownSec += safeDt;
+      if (this.wheelieTouchdownSec >= 0.25 || !activeRun) {
+        this.wheelieTimeSec = 0;
+        this.wheelieAwardedThisLift = false;
+      }
     } else {
-      this.wheelieTimeSec = 0;
-      this.wheelieAwardedSec = 0;
+      // Briefly airborne from a crest — pause timer without re-triggering
+      this.wheelieTimeSec = Math.max(0, this.wheelieTimeSec - safeDt * 0.6);
     }
 
-    this.wasGrounded = anyGrounded;
+    this.wasGrounded = postAnyGrounded;
     this.lastChassisAngle = chassisAngle;
     this.prevVelY = prevVy;
 
@@ -1208,8 +1870,8 @@ export class MotorcycleWorld {
   }
 
   /**
-   * Prevents Box2D constraint slop from ever letting the front fork or front wheel
-   * separate/float away from the telescopic stanchion during violent upside-down crashes.
+   * Prevents Box2D constraint slop from letting the front wheel detach during violent crashes,
+   * while leaving normal along-axis telescopic fork compression & rebound 100% physically free!
    */
   private enforceFrontWheelConstraint(): void {
     const restWorld = this.chassis.getWorldPoint(this.frontAxleRestLocal);
@@ -1219,21 +1881,25 @@ export class MotorcycleWorld {
     const dx = forkPos.x - restWorld.x;
     const dy = forkPos.y - restWorld.y;
     const along = dx * axisWorld.x + dy * axisWorld.y;
-    const maxTravel = Math.min(0.28, this.config.frontForkTravel * 0.92);
-    const clampedAlong = Math.max(-0.015, Math.min(maxTravel, along));
+    const perpX = dx - axisWorld.x * along;
+    const perpY = dy - axisWorld.y * along;
+    const perpDrift = Math.hypot(perpX, perpY);
 
-    const targetForkX = restWorld.x + axisWorld.x * clampedAlong;
-    const targetForkY = restWorld.y + axisWorld.y * clampedAlong;
-    const forkDrift = Math.hypot(forkPos.x - targetForkX, forkPos.y - targetForkY);
+    const maxTravel = Math.min(0.28, this.config.frontForkTravel * 0.94);
+    const outOfTravel = along < -0.024 || along > maxTravel + 0.018;
+    const offAxisExceeded = perpDrift > (this.crashed ? 0.012 : 0.028);
 
-    if (forkDrift > 0.008) {
+    if (outOfTravel || offAxisExceeded) {
+      const clampedAlong = clampNumber(along, -0.018, maxTravel);
+      const targetForkX = restWorld.x + axisWorld.x * clampedAlong;
+      const targetForkY = restWorld.y + axisWorld.y * clampedAlong;
       this.frontFork.setTransform(planck.Vec2(targetForkX, targetForkY), this.chassis.getAngle());
     }
 
     const clampedForkPos = this.frontFork.getPosition();
     const wheelPos = this.frontWheel.getPosition();
     const axleDrift = Math.hypot(wheelPos.x - clampedForkPos.x, wheelPos.y - clampedForkPos.y);
-    if (axleDrift > 0.01) {
+    if (axleDrift > 0.014) {
       this.frontWheel.setTransform(
         planck.Vec2(clampedForkPos.x, clampedForkPos.y),
         this.frontWheel.getAngle()
@@ -1271,17 +1937,18 @@ export class MotorcycleWorld {
             type: 'fuel',
             x: item.x,
             y: item.y,
-            label: 'بنزین پر شد!',
+            label: APP_STRINGS.hud.fuelRefilled,
             value: 100,
           });
         } else {
-          this.runCoins += item.value;
+          const coinVal = ROAD_COIN_VALUE;
+          this.runCoins += coinVal;
           this.eventQueue.push({
             type: 'coin',
             x: item.x,
             y: item.y,
-            label: `+${formatPersianNumber(item.value)}`,
-            value: item.value,
+            label: `+${formatPersianNumber(coinVal)}`,
+            value: coinVal,
           });
         }
       }
@@ -1375,6 +2042,7 @@ export class MotorcycleWorld {
       combinedComLocalX: comLocal.x,
       airTimeSec: this.airTimeSec,
       flipsCount: this.flipsCount,
+      wheeliesCount: this.wheeliesCount,
       distanceM: Math.max(0, this.chassis.getPosition().x - this.spawnX),
       maxDistanceM: this.maxDistanceM,
       fuelPct: this.fuelPct,
@@ -1392,7 +2060,77 @@ export class MotorcycleWorld {
     };
   }
 
-  public getRenderSnapshot(): RenderSnapshot {
+  /**
+   * Comprehensive developer-only physics diagnostics snapshot for automated calibration,
+   * telemetry logging, and root-cause verification (kept completely separate from production UI).
+   */
+  public getPhysicsDiagnostics(): PhysicsDiagnosticsSnapshot {
+    const pos = this.chassis.getPosition();
+    const vel = this.chassis.getLinearVelocity();
+    const comWorld = this.getCompositeCoM();
+    const comLocal = this.chassis.getLocalPoint(planck.Vec2(comWorld.x, comWorld.y));
+    const bodyAngleDeg = (normalizeAngleRad(this.chassis.getAngle()) * 180) / Math.PI;
+    const terrainSlopeDeg = (this.lastTerrainSlopeRad * 180) / Math.PI;
+    const pitchRelativeToSlopeDeg =
+      (normalizeAngleRad(this.chassis.getAngle() - this.lastTerrainSlopeRad) * 180) / Math.PI;
+
+    const frontTrans = this.frontSliderJoint.getJointTranslation();
+    const frontSuspensionCompressionPct = clampNumber(
+      (frontTrans / Math.max(0.05, this.config.frontForkTravel)) * 100,
+      0,
+      100
+    );
+    const maxSwingRad = (this.config.rearSwingarmLimitDeg * Math.PI) / 180;
+    const rearSuspensionCompressionPct = clampNumber(
+      ((0.14 - this.rearPivotJoint.getJointAngle()) / (0.14 + maxSwingRad)) * 100,
+      0,
+      100
+    );
+
+    const frontWheelContact = this.frontContacts > 0;
+    const rearWheelContact = this.rearContacts > 0;
+    const grounded = frontWheelContact || rearWheelContact;
+
+    return {
+      simTimeSec: this.simTime,
+      position: { x: pos.x, y: pos.y },
+      linearVelocity: { x: vel.x, y: vel.y },
+      speedKmh: Math.hypot(vel.x, vel.y) * 3.6,
+      angularVelocityRadSec: this.chassis.getAngularVelocity(),
+      bodyAngleDeg,
+      terrainSlopeDeg,
+      pitchRelativeToSlopeDeg,
+      centerOfMassWorld: { x: comWorld.x, y: comWorld.y },
+      centerOfMassLocal: { x: comLocal.x, y: comLocal.y },
+      frontWheelContact,
+      rearWheelContact,
+      chassisContact: this.chassisContacts > 0,
+      headContact: this.headContacts > 0,
+      grounded,
+      airborne: !grounded,
+      vehicleState: this.vehicleState,
+      airTimeSec: this.airTimeSec,
+      landingRecoveryRemainingSec: this.landingRecoveryTimer,
+      frontSuspensionCompressionPct,
+      rearSuspensionCompressionPct,
+      frontSuspensionForceN: this.lastFrontSpringForceN,
+      rearSuspensionForceN: this.lastRearSpringForceN,
+      throttleSmoothed: this.throttleSmoothed,
+      brakeSmoothed: this.brakeSmoothed,
+      engineTorqueNm: this.lastEngineTorqueNm,
+      rearWheelMotorTorqueNm: this.lastRearTorqueNm,
+      tractionAssistForceN: this.lastTractionAssistN,
+      brakeTorqueNm: this.lastBrakeTorqueNm,
+      groundStabilizationTorqueNm: this.lastGroundStabTorqueNm,
+      airControlTorqueNm: this.lastAirControlTorqueNm,
+      overturnTimerSec: this.overturnTimer,
+      headContactTimerSec: this.headContactTimer,
+      crashed: this.crashed,
+      crashReason: this.gameOverReason,
+    };
+  }
+
+  public getRenderSnapshot(includeJoints = true): RenderSnapshot {
     const tripleClampWorld = this.chassis.getWorldPoint(this.tripleClampLocal);
     const handlebarGripWorld = this.chassis.getWorldPoint(this.handlebarLocal);
     const footpegWorld = this.chassis.getWorldPoint(this.footpegLocal);
@@ -1452,7 +2190,7 @@ export class MotorcycleWorld {
 
     const forkAxisWorld = this.chassis.getWorldVector(this.forkAxisLocal);
 
-    const joints: JointWorldMarker[] = [
+    const joints: JointWorldMarker[] = !includeJoints ? [] : [
       {
         id: 'front_fork_slider',
         label: 'Front Telescopic Slider',
@@ -1553,6 +2291,10 @@ export class MotorcycleWorld {
         forearm: readLimb(this.ragdollBodies.forearm, FOREARM_LEN),
         thigh: readLimb(this.ragdollBodies.thigh, THIGH_LEN),
         shin: readLimb(this.ragdollBodies.shin, SHIN_LEN),
+        leftUpperArm: readLimb(this.ragdollBodies.leftUpperArm, UPPER_ARM_LEN),
+        leftForearm: readLimb(this.ragdollBodies.leftForearm, FOREARM_LEN),
+        leftThigh: readLimb(this.ragdollBodies.leftThigh, THIGH_LEN),
+        leftShin: readLimb(this.ragdollBodies.leftShin, SHIN_LEN),
       };
     }
 
@@ -1597,6 +2339,7 @@ export class MotorcycleWorld {
       crashed: this.crashed,
       riderVisualLeanRad: this.riderVisualLeanRad,
       detachedRider: this.detachedRider ? { ...this.detachedRider } : null,
+      deathAnim: { ...this.deathAnim },
       ragdollLimbs,
 
       combinedComWorld,
@@ -1614,6 +2357,149 @@ export class MotorcycleWorld {
       props: this.terrainStream.props,
       rpmRatio: this.smoothRpm,
       throttleActive: this.lastThrottleActive,
+    };
+  }
+
+  private capturePoseFrame(): WorldPoseFrame {
+    const readBody = (b: planck.Body) => {
+      const p = b.getPosition();
+      return { x: p.x, y: p.y, angle: b.getAngle() };
+    };
+    const readLimb = (b: planck.Body, len: number): LimbPose2D => {
+      const p = b.getPosition();
+      const a = b.getAngle();
+      const half = len * 0.5;
+      const c = Math.cos(a) * half;
+      const s = Math.sin(a) * half;
+      return {
+        startX: p.x - c,
+        startY: p.y - s,
+        endX: p.x + c,
+        endY: p.y + s,
+        angle: a,
+        length: len,
+      };
+    };
+
+    const frame: WorldPoseFrame = {
+      chassis: readBody(this.chassis),
+      frontFork: readBody(this.frontFork),
+      frontWheel: readBody(this.frontWheel),
+      rearSwingarm: readBody(this.rearSwingarm),
+      rearWheel: readBody(this.rearWheel),
+      pelvis: readBody(this.pelvis),
+      torso: readBody(this.torso),
+      head: readBody(this.head),
+      riderVisualLeanRad: this.riderVisualLeanRad,
+    };
+
+    if (this.crashed && this.ragdollBodies) {
+      frame.ragdollLimbs = {
+        upperArm: readLimb(this.ragdollBodies.upperArm, UPPER_ARM_LEN),
+        forearm: readLimb(this.ragdollBodies.forearm, FOREARM_LEN),
+        thigh: readLimb(this.ragdollBodies.thigh, THIGH_LEN),
+        shin: readLimb(this.ragdollBodies.shin, SHIN_LEN),
+        leftUpperArm: readLimb(this.ragdollBodies.leftUpperArm, UPPER_ARM_LEN),
+        leftForearm: readLimb(this.ragdollBodies.leftForearm, FOREARM_LEN),
+        leftThigh: readLimb(this.ragdollBodies.leftThigh, THIGH_LEN),
+        leftShin: readLimb(this.ragdollBodies.leftShin, SHIN_LEN),
+      };
+    }
+
+    return frame;
+  }
+
+  /**
+   * Returns a smoothly interpolated RenderSnapshot for sub-frame rendering (`alpha` in [0, 1]).
+   * Keeps fixed-step Box2D physics 100% unchanged while eliminating micro-stutter on 60/90/120Hz displays.
+   */
+  public getInterpolatedRenderSnapshot(alpha: number, includeJoints = false): RenderSnapshot {
+    const a = clampAlpha(alpha);
+    const snap = this.getRenderSnapshot(includeJoints);
+    const prev = this.prevPose;
+    if (!prev || a >= 0.999) {
+      return snap;
+    }
+
+    const curr = this.capturePoseFrame();
+    const chassis = lerpBodyPose(prev.chassis, curr.chassis, a);
+    const frontFork = lerpBodyPose(prev.frontFork, curr.frontFork, a);
+    const frontWheel = lerpBodyPose(prev.frontWheel, curr.frontWheel, a);
+    const rearSwingarm = lerpBodyPose(prev.rearSwingarm, curr.rearSwingarm, a);
+    const rearWheel = lerpBodyPose(prev.rearWheel, curr.rearWheel, a);
+    const pelvis = lerpBodyPose(prev.pelvis, curr.pelvis, a);
+    const torso = lerpBodyPose(prev.torso, curr.torso, a);
+    const head = lerpBodyPose(prev.head, curr.head, a);
+
+    // Recompute rigidly attached world anchors from interpolated chassis & swingarm
+    // so forks, shocks, handlebars, exhaust, and rider hip never drift apart between frames!
+    const tripleClampWorld = localToWorldPose(chassis, this.tripleClampLocal);
+    const handlebarGripWorld = localToWorldPose(chassis, this.handlebarLocal);
+    const footpegWorld = localToWorldPose(chassis, this.footpegLocal);
+    const seatMountWorld = localToWorldPose(chassis, this.seatMountLocal);
+    const swingarmPivotWorld = localToWorldPose(chassis, this.swingarmPivotLocal);
+    const rearShockTopWorld = localToWorldPose(chassis, this.rearShockTopLocal);
+    const rearShockBottomWorld = localToWorldPose(rearSwingarm, this.rearShockClevisLocalOnSwingarm);
+    const countershaftWorld = localToWorldPose(chassis, this.countershaftLocal);
+    const exhaustTipWorld = localToWorldPose(chassis, this.exhaustTipLocal);
+
+    const forkDirX = tripleClampWorld.x - frontFork.x;
+    const forkDirY = tripleClampWorld.y - frontFork.y;
+    const forkDist = Math.max(0.001, Math.hypot(forkDirX, forkDirY));
+    const forkCollarWorld: Vec2Point = {
+      x: frontFork.x + (forkDirX / forkDist) * Math.min(0.44, forkDist * 0.72),
+      y: frontFork.y + (forkDirY / forkDist) * Math.min(0.44, forkDist * 0.72),
+    };
+
+    const shoulderWorld = localToWorldPose(torso, { x: 0.03, y: 0.44 });
+    const hipWorld = localToWorldPose(pelvis, { x: 0.01, y: -0.02 });
+
+    let ragdollLimbs = snap.ragdollLimbs;
+    if (this.crashed && prev.ragdollLimbs && curr.ragdollLimbs) {
+      ragdollLimbs = {
+        upperArm: lerpLimbPose(prev.ragdollLimbs.upperArm, curr.ragdollLimbs.upperArm, a),
+        forearm: lerpLimbPose(prev.ragdollLimbs.forearm, curr.ragdollLimbs.forearm, a),
+        thigh: lerpLimbPose(prev.ragdollLimbs.thigh, curr.ragdollLimbs.thigh, a),
+        shin: lerpLimbPose(prev.ragdollLimbs.shin, curr.ragdollLimbs.shin, a),
+        leftUpperArm: lerpLimbPose(prev.ragdollLimbs.leftUpperArm, curr.ragdollLimbs.leftUpperArm, a),
+        leftForearm: lerpLimbPose(prev.ragdollLimbs.leftForearm, curr.ragdollLimbs.leftForearm, a),
+        leftThigh: lerpLimbPose(prev.ragdollLimbs.leftThigh, curr.ragdollLimbs.leftThigh, a),
+        leftShin: lerpLimbPose(prev.ragdollLimbs.leftShin, curr.ragdollLimbs.leftShin, a),
+      };
+    }
+
+    return {
+      ...snap,
+      chassisPos: { x: chassis.x, y: chassis.y },
+      chassisAngle: chassis.angle,
+      frontForkPos: { x: frontFork.x, y: frontFork.y },
+      frontForkAngle: frontFork.angle,
+      frontWheelPos: { x: frontWheel.x, y: frontWheel.y },
+      frontWheelAngle: frontWheel.angle,
+      rearSwingarmPos: { x: rearSwingarm.x, y: rearSwingarm.y },
+      rearSwingarmAngle: rearSwingarm.angle,
+      rearWheelPos: { x: rearWheel.x, y: rearWheel.y },
+      rearWheelAngle: rearWheel.angle,
+      tripleClampWorld,
+      forkCollarWorld,
+      handlebarGripWorld,
+      footpegWorld,
+      seatMountWorld,
+      swingarmPivotWorld,
+      rearShockTopWorld,
+      rearShockBottomWorld,
+      countershaftWorld,
+      exhaustTipWorld,
+      pelvisPos: { x: pelvis.x, y: pelvis.y },
+      pelvisAngle: pelvis.angle,
+      torsoPos: { x: torso.x, y: torso.y },
+      torsoAngle: torso.angle,
+      headPos: { x: head.x, y: head.y },
+      headAngle: head.angle,
+      shoulderWorld,
+      hipWorld,
+      riderVisualLeanRad: lerpScalar(prev.riderVisualLeanRad, curr.riderVisualLeanRad, a),
+      ragdollLimbs,
     };
   }
 }

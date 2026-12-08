@@ -1,17 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Coins,
-  Flag,
-  Fuel,
-  Home,
-  Pause,
-  RotateCcw,
-  Timer,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
 import { MotorcycleWorld } from '../physics/motorcycleWorld';
-import { MotoSoundEngine } from '../physics/soundEngine';
 import { STAGES, type StageId } from '../physics/stages';
 import { evaluateArcadeTerrainY } from '../physics/terrain';
 import type {
@@ -22,6 +10,8 @@ import type {
 } from '../physics/types';
 import { renderMotorcycleScene, VisualFXPool, type CameraState } from './motoRenderer';
 import { getSharedCustomMotoSprites } from '../assets/customSpriteLoader';
+import { getSharedUiSprites, type UiSpriteBundle } from '../assets/uiSpriteLoader';
+import { speedToNeedleAngleDeg } from '../assets/uiSpriteProcessor';
 import { ControlLayout } from './ControlLayout';
 import { computeGameLayoutMetrics, type GameLayoutMetrics } from '../utils/responsiveLayout';
 import {
@@ -29,6 +19,9 @@ import {
   formatPersianNumber,
   formatPersianTimer,
 } from '../utils/persian';
+import { APP_STRINGS, type DialogueEventType } from '../i18n/strings';
+import { getSharedAudioManager } from '../audio/audioManager';
+import { getSharedDialogueManager } from '../game/dialogueSystem';
 
 export interface RunResultSummary {
   reason: GameOverReason;
@@ -39,6 +32,7 @@ export interface RunResultSummary {
   runCoins: number;
   stuntBonusCoins: number;
   flipsCount: number;
+  wheeliesCount: number;
 }
 
 interface SimulationViewportProps {
@@ -53,6 +47,13 @@ interface SimulationViewportProps {
   onToggleSound?: () => void;
   onOpenGarage?: () => void;
   onGameOver: (summary: RunResultSummary) => void;
+}
+
+function triggerJamshidReaction(event: DialogueEventType): void {
+  const active = getSharedDialogueManager().trigger(event);
+  if (active) {
+    getSharedAudioManager().playJamshidVoice(active.line);
+  }
 }
 
 export const SimulationViewport: React.FC<SimulationViewportProps> = ({
@@ -71,13 +72,28 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<MotorcycleWorld | null>(null);
-  const soundRef = useRef<MotoSoundEngine | null>(null);
   const fxRef = useRef<VisualFXPool>(new VisualFXPool(120, 24));
+  const recordBrokenThisRunRef = useRef(false);
+
+  const [uiSprites, setUiSprites] = useState<UiSpriteBundle>(() => getSharedUiSprites());
+  const [, setUiTick] = useState(0);
+
+  useEffect(() => {
+    const bundle = getSharedUiSprites();
+    setUiSprites(bundle);
+    return bundle.subscribe(() => {
+      setUiSprites(bundle);
+      setUiTick((n) => n + 1);
+    });
+  }, []);
 
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 720,
   }));
+
+  const viewportSizeRef = useRef<{ width: number; height: number }>(viewportSize);
+  viewportSizeRef.current = viewportSize;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -87,6 +103,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       const rect = el.getBoundingClientRect();
       const w = Math.max(320, Math.round(rect.width || window.innerWidth));
       const h = Math.max(280, Math.round(rect.height || window.innerHeight));
+      viewportSizeRef.current = { width: w, height: h };
+      dirtyWhilePausedRef.current = true;
       setViewportSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
     };
 
@@ -113,9 +131,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   const coinTextRef = useRef<HTMLSpanElement | null>(null);
   const distTextRef = useRef<HTMLSpanElement | null>(null);
   const timerTextRef = useRef<HTMLSpanElement | null>(null);
+  const speedoNeedleRef = useRef<HTMLImageElement | null>(null);
   const speedValueRef = useRef<HTMLSpanElement | null>(null);
-  const speedInlineValueRef = useRef<HTMLSpanElement | null>(null);
-  const speedBarFillRef = useRef<HTMLDivElement | null>(null);
   const outOfFuelBannerRef = useRef<HTMLDivElement | null>(null);
   const outOfFuelTimerTextRef = useRef<HTMLSpanElement | null>(null);
   const driverDownBannerRef = useRef<HTMLDivElement | null>(null);
@@ -154,15 +171,18 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   const traumaRef = useRef(0);
   const runEndedRef = useRef(false);
   const runTimerSecRef = useRef(0);
-  const slowMoCrashTimerRef = useRef(0);
   const dustCooldownRef = useRef(0);
   const exhaustCooldownRef = useRef(0);
   const lastSoundMutedRef = useRef(soundMuted);
   const dirtyWhilePausedRef = useRef(true);
+  const bestGroundCacheRef = useRef<{ stageId: StageId; bestDist: number; y: number }>({
+    stageId,
+    bestDist: -1,
+    y: 0,
+  });
 
   const resumeLoopRef = useRef<(() => void) | null>(null);
 
-  // Immediately re-frame camera cleanly when screen resizes or orientation flips
   useEffect(() => {
     const camCfg = layoutMetrics.camera;
     cameraRef.current.anchorXFrac = camCfg.anchorXFrac;
@@ -181,7 +201,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 
   useEffect(() => {
     lastSoundMutedRef.current = soundMuted;
-    soundRef.current?.setMuted(soundMuted);
+    getSharedAudioManager().setMuted(soundMuted);
   }, [soundMuted]);
 
   useEffect(() => {
@@ -204,19 +224,19 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   );
 
   const handlePointerInteract = useCallback(() => {
-    soundRef.current?.unlock();
+    getSharedAudioManager().unlock();
   }, []);
 
   useEffect(() => {
     const world = worldRef.current;
     if (!world) return;
     runEndedRef.current = false;
+    recordBrokenThisRunRef.current = false;
     runTimerSecRef.current = 0;
-    slowMoCrashTimerRef.current = 0;
     traumaRef.current = 0;
     fxRef.current.clear();
     world.setStage(stageId, config);
-    const snap = world.getRenderSnapshot();
+    const snap = world.getRenderSnapshot(false);
     const camCfg = layoutMetricsRef.current.camera;
     cameraRef.current.x = snap.chassisPos.x + camCfg.lookAheadBaseM;
     cameraRef.current.y = snap.chassisPos.y + camCfg.verticalOffsetM;
@@ -225,17 +245,20 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     cameraRef.current.anchorYFrac = camCfg.anchorYFrac;
     if (timerTextRef.current) timerTextRef.current.textContent = formatPersianTimer(0);
     if (speedValueRef.current) speedValueRef.current.textContent = formatPersianNumber(0);
-    if (speedInlineValueRef.current) speedInlineValueRef.current.textContent = formatPersianNumber(0);
-    if (speedBarFillRef.current) speedBarFillRef.current.style.width = '0%';
+    if (speedoNeedleRef.current) speedoNeedleRef.current.style.transform = 'rotate(-90deg)';
     if (coinTextRef.current) coinTextRef.current.textContent = formatPersianNumber(0);
     if (distTextRef.current) {
       const compact = layoutMetricsRef.current.hud.compactTopLayout;
       distTextRef.current.textContent = compact
-        ? `${formatPersianNumber(0)} متر`
-        : `${formatPersianNumber(0)} متر · رکورد ${formatPersianNumber(Math.floor(bestDistanceRef.current))}`;
+        ? `${formatPersianNumber(0)} ${APP_STRINGS.roads.meterUnit}`
+        : `${formatPersianNumber(0)} ${APP_STRINGS.roads.meterUnit} · ${APP_STRINGS.hud.recordPrefix} ${formatPersianNumber(Math.floor(bestDistanceRef.current))}`;
     }
     if (driverDownBannerRef.current) driverDownBannerRef.current.style.display = 'none';
     if (outOfFuelBannerRef.current) outOfFuelBannerRef.current.style.display = 'none';
+
+    const audio = getSharedAudioManager();
+    audio.playEngineStart();
+    triggerJamshidReaction('start');
   }, [stageId, resetSignal]);
 
   useEffect(() => {
@@ -252,11 +275,12 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       resumeLoopRef.current?.();
     });
 
-    const sound = new MotoSoundEngine();
-    sound.setMuted(lastSoundMutedRef.current);
-    soundRef.current = sound;
+    const audio = getSharedAudioManager();
+    audio.setMuted(lastSoundMutedRef.current);
+    audio.playEngineStart();
+    triggerJamshidReaction('start');
 
-    const initSnap = world.getRenderSnapshot();
+    const initSnap = world.getRenderSnapshot(false);
     const initCamCfg = layoutMetricsRef.current.camera;
     cameraRef.current = {
       x: initSnap.chassisPos.x + initCamCfg.lookAheadBaseM,
@@ -281,13 +305,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       }
       if (e.code === 'KeyD' || e.code === 'ArrowRight' || e.code === 'KeyW' || e.code === 'ArrowUp') {
         e.preventDefault();
-        sound.unlock();
+        audio.unlock();
         keysRef.current.gas = true;
         syncPedalAttributes();
       }
       if (e.code === 'KeyA' || e.code === 'ArrowLeft' || e.code === 'KeyS' || e.code === 'ArrowDown') {
         e.preventDefault();
-        sound.unlock();
+        audio.unlock();
         keysRef.current.brake = true;
         syncPedalAttributes();
       }
@@ -325,13 +349,115 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     window.addEventListener('blur', handleBlur);
 
     let rafId = 0;
-    let yieldTimerId = 0;
     let loopRunning = false;
     let disposed = false;
     let lastTime = performance.now();
     let elapsedSec = 0;
     let accumulator = 0;
+    let smoothedAngleDeg = -90;
     const FIXED_DT = 1 / 60;
+
+    // Zero-allocation developer profiling ring buffer (no visible UI)
+    const PERF_CAP = 360;
+    const frameIntervalBuf = new Float64Array(PERF_CAP);
+    const physicsMsBuf = new Float64Array(PERF_CAP);
+    const renderMsBuf = new Float64Array(PERF_CAP);
+    let perfWriteIdx = 0;
+    let perfCount = 0;
+    let lastDeathPhase = 'Alive';
+
+    const readPerfSummary = () => {
+      const n = Math.min(perfCount, PERF_CAP);
+      if (n === 0) {
+        return {
+          samples: 0,
+          avgFps: 0,
+          p50Ms: 0,
+          p95Ms: 0,
+          p99Ms: 0,
+          maxFrameMs: 0,
+          avgPhysicsMs: 0,
+          avgRenderMs: 0,
+          spikesOver35ms: 0,
+          spikesOver50ms: 0,
+          deathPhase: lastDeathPhase,
+        };
+      }
+      const frames: number[] = [];
+      let sumFrame = 0;
+      let sumPhys = 0;
+      let sumRend = 0;
+      let spikes35 = 0;
+      let spikes50 = 0;
+      for (let i = 0; i < n; i++) {
+        const fi = frameIntervalBuf[i];
+        frames.push(fi);
+        sumFrame += fi;
+        sumPhys += physicsMsBuf[i];
+        sumRend += renderMsBuf[i];
+        if (fi > 35) spikes35++;
+        if (fi > 50) spikes50++;
+      }
+      frames.sort((a, b) => a - b);
+      const pct = (p: number) => frames[Math.min(n - 1, Math.floor(p * n))];
+      const avgFrame = sumFrame / n;
+      return {
+        samples: n,
+        avgFps: avgFrame > 0 ? +(1000 / avgFrame).toFixed(1) : 0,
+        p50Ms: +pct(0.5).toFixed(2),
+        p95Ms: +pct(0.95).toFixed(2),
+        p99Ms: +pct(0.99).toFixed(2),
+        maxFrameMs: +frames[n - 1].toFixed(2),
+        avgPhysicsMs: +(sumPhys / n).toFixed(3),
+        avgRenderMs: +(sumRend / n).toFixed(3),
+        spikesOver35ms: spikes35,
+        spikesOver50ms: spikes50,
+        deathPhase: lastDeathPhase,
+      };
+    };
+
+    const perfWin = window as unknown as {
+      __GAME_PERF__?: {
+        getSummary: () => ReturnType<typeof readPerfSummary>;
+        reset: () => void;
+        triggerTestCrash: () => void;
+        getWorldState: () => {
+          crashed: boolean;
+          deathPhase: string;
+          readyForGameOver: boolean;
+          chassisX: number;
+          chassisY: number;
+          torsoX: number;
+          torsoY: number;
+          headY: number;
+          ragdollLimbsPresent: boolean;
+        };
+      };
+    };
+    perfWin.__GAME_PERF__ = {
+      getSummary: readPerfSummary,
+      reset: () => {
+        perfWriteIdx = 0;
+        perfCount = 0;
+      },
+      triggerTestCrash: () => {
+        world.triggerRagdollBailout();
+      },
+      getWorldState: () => {
+        const s = world.getRenderSnapshot(false);
+        return {
+          crashed: s.crashed,
+          deathPhase: s.deathAnim.phase,
+          readyForGameOver: s.deathAnim.readyForGameOver,
+          chassisX: +s.chassisPos.x.toFixed(2),
+          chassisY: +s.chassisPos.y.toFixed(2),
+          torsoX: +s.torsoPos.x.toFixed(2),
+          torsoY: +s.torsoPos.y.toFixed(2),
+          headY: +s.headPos.y.toFixed(2),
+          ragdollLimbsPresent: Boolean(s.ragdollLimbs?.leftUpperArm && s.ragdollLimbs?.upperArm),
+        };
+      },
+    };
 
     const scheduleNextFrame = () => {
       if (disposed || loopRunning) return;
@@ -351,7 +477,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       distText: '',
       timerText: '',
       speedInt: -1,
-      speedBarWidth: '',
+      needleTransform: '',
       oofVisible: false,
       oofText: '',
       lastPaintMs: 0,
@@ -378,13 +504,14 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       if (fuelWrapRef.current) {
         if (tel.fuelPct < 25 && !tel.crashed && tel.gameOverReason === null) {
           fuelWrapRef.current.classList.add('low-fuel-flash');
-          sound.playLowFuelBeep();
+          audio.playLowFuelBeep();
         } else {
           fuelWrapRef.current.classList.remove('low-fuel-flash');
         }
       }
 
-      const totalCoins = tel.runCoins + tel.stuntBonusCoins;
+      // Single-count runCoins (already includes road coins + wheelie/stunt bonuses!)
+      const totalCoins = tel.runCoins;
       if (coinTextRef.current && totalCoins !== lastHud.coins) {
         lastHud.coins = totalCoins;
         coinTextRef.current.textContent = formatPersianNumber(totalCoins);
@@ -394,8 +521,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       const bestInt = Math.max(Math.floor(bestDistanceRef.current), distInt);
       const compactTop = layoutMetricsRef.current.hud.compactTopLayout;
       const distStr = compactTop
-        ? `${formatPersianNumber(distInt)} متر`
-        : `${formatPersianNumber(distInt)} متر · رکورد ${formatPersianNumber(bestInt)}`;
+        ? `${formatPersianNumber(distInt)} ${APP_STRINGS.roads.meterUnit}`
+        : `${formatPersianNumber(distInt)} ${APP_STRINGS.roads.meterUnit} · ${APP_STRINGS.hud.recordPrefix} ${formatPersianNumber(bestInt)}`;
       if (distTextRef.current && distStr !== lastHud.distText) {
         lastHud.distText = distStr;
         distTextRef.current.textContent = distStr;
@@ -407,21 +534,18 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         timerTextRef.current.textContent = timerStr;
       }
 
-      const speedInt = Math.max(0, Math.round(tel.speedKmh));
-      if (speedInt !== lastHud.speedInt) {
-        lastHud.speedInt = speedInt;
-        const persianSpeed = formatPersianNumber(speedInt);
-        if (speedValueRef.current) speedValueRef.current.textContent = persianSpeed;
-        if (speedInlineValueRef.current) speedInlineValueRef.current.textContent = persianSpeed;
+      const targetDeg = speedToNeedleAngleDeg(tel.speedKmh, 120, -90, 90);
+      smoothedAngleDeg += (targetDeg - smoothedAngleDeg) * 0.35;
+      const needleTransform = `rotate(${smoothedAngleDeg.toFixed(1)}deg)`;
+      if (speedoNeedleRef.current && needleTransform !== lastHud.needleTransform) {
+        lastHud.needleTransform = needleTransform;
+        speedoNeedleRef.current.style.transform = needleTransform;
       }
 
-      if (speedBarFillRef.current) {
-        const speedPct = Math.max(0, Math.min(100, Math.round((tel.speedKmh / 110) * 100)));
-        const barStr = `${speedPct}%`;
-        if (barStr !== lastHud.speedBarWidth) {
-          lastHud.speedBarWidth = barStr;
-          speedBarFillRef.current.style.width = barStr;
-        }
+      const speedInt = Math.max(0, Math.round(tel.speedKmh));
+      if (speedValueRef.current && speedInt !== lastHud.speedInt) {
+        lastHud.speedInt = speedInt;
+        speedValueRef.current.textContent = formatPersianNumber(speedInt);
       }
 
       if (outOfFuelBannerRef.current && outOfFuelTimerTextRef.current) {
@@ -433,7 +557,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         }
         if (showOof) {
           const rem = Math.max(0, 3.0 - tel.outOfFuelTimer);
-          const txt = `بنزین تموم شد! · ${formatPersianDecimal(rem, 1)} ثانیه`;
+          const txt = `${APP_STRINGS.hud.outOfFuelAlert} · ${formatPersianDecimal(rem, 1)} ${APP_STRINGS.hud.secondsUnit}`;
           if (txt !== lastHud.oofText) {
             lastHud.oofText = txt;
             outOfFuelTimerTextRef.current.textContent = txt;
@@ -446,31 +570,34 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       loopRunning = false;
       if (disposed) return;
 
-      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const frameIntervalMs = Math.max(0.5, now - lastTime);
+      const rawDt = Math.min(0.05, Math.max(0.001, frameIntervalMs / 1000));
       lastTime = now;
 
       const isPaused = pausedRef.current;
-      sound.setEngineActive(!isPaused && !runEndedRef.current);
+      audio.setEngineActive(!isPaused && !runEndedRef.current);
 
       const gasHeld = keysRef.current.gas || touchRef.current.gas;
       const brakeHeld = keysRef.current.brake || touchRef.current.brake;
       const input: ControlInput = {
         throttle: gasHeld ? 1 : 0,
         brake: brakeHeld ? 1 : 0,
-        // Gas -> -1 (CCW / nose UP / Backflip), Brake -> +1 (CW / nose DOWN / Frontflip)
+        // Gas -> -1 (CCW / nose UP / Backflip mid-air), Brake -> +1 (CW / nose DOWN / Frontflip)
         lean: (brakeHeld ? 1 : 0) - (gasHeld ? 1 : 0),
         pump: keysRef.current.pump,
       };
 
       const fx = fxRef.current;
-      const stage = STAGES[stageIdRef.current];
+      const stage = STAGES[stageIdRef.current] ?? STAGES.countryside;
+      let physDurationMs = 0;
+      let snapForFrame: ReturnType<MotorcycleWorld['getRenderSnapshot']> | null = null;
 
       if (!isPaused) {
+        const physT0 = performance.now();
         let timeScale = 1.0;
         if (world.isCrashed() && !runEndedRef.current) {
-          timeScale = 0.65;
-          slowMoCrashTimerRef.current += rawDt;
-          if (driverDownBannerRef.current) {
+          timeScale = world.getDeathAnimState().timeScale;
+          if (driverDownBannerRef.current && driverDownBannerRef.current.style.display !== 'flex') {
             driverDownBannerRef.current.style.display = 'flex';
           }
         } else if (!runEndedRef.current) {
@@ -486,11 +613,14 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           accumulator -= FIXED_DT;
           substeps++;
         }
+        physDurationMs = performance.now() - physT0;
 
         const events = world.drainEvents();
-        for (const ev of events) {
+        for (let ei = 0; ei < events.length; ei++) {
+          const ev = events[ei];
           if (ev.type === 'coin') {
-            sound.playCoin();
+            audio.playCoin();
+            triggerJamshidReaction('coin');
             fx.spawnPopup(
               ev.x,
               ev.y + 0.35,
@@ -512,8 +642,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               );
             }
           } else if (ev.type === 'fuel') {
-            sound.playFuelRefill();
-            fx.spawnPopup(ev.x, ev.y + 0.45, 'بنزین پر شد!', '#4ADE80', 1.18);
+            audio.playFuelRefill();
+            fx.spawnPopup(ev.x, ev.y + 0.45, APP_STRINGS.hud.fuelRefilled, '#4ADE80', 1.18);
             for (let k = 0; k < 10; k++) {
               const ang = (k / 10) * Math.PI * 2;
               fx.spawnParticle(
@@ -528,11 +658,16 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               );
             }
           } else if (ev.type === 'stunt') {
-            sound.playStuntChime();
-            fx.spawnPopup(ev.x, ev.y + 0.8, ev.label ?? 'حرکت نمایشی!', '#38BDF8', 1.24);
+            if (ev.stuntKind === 'wheelie') {
+              audio.playWheelieReward();
+              triggerJamshidReaction('wheelie');
+            } else {
+              audio.playStuntChime();
+            }
+            fx.spawnPopup(ev.x, ev.y + 0.8, ev.label ?? APP_STRINGS.hud.wheeliePopup, '#38BDF8', 1.24);
           } else if (ev.type === 'landing') {
             const intensity = ev.intensity ?? 0.4;
-            sound.playLandingThud(intensity);
+            audio.playLandingThud(intensity);
             traumaRef.current = Math.min(1, traumaRef.current + intensity * 0.65);
             const count = Math.round(5 + intensity * 8);
             for (let k = 0; k < count; k++) {
@@ -550,13 +685,38 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               );
             }
           } else if (ev.type === 'driverDown') {
-            sound.playDriverDown();
+            audio.playCrashImpact();
+            triggerJamshidReaction('crash');
             traumaRef.current = 0.85;
           }
         }
 
-        const snapNow = world.getRenderSnapshot();
+        // True physics-to-render interpolation for buttery-smooth 60/90/120Hz motion
+        const interpAlpha = Math.max(0, Math.min(1, accumulator / FIXED_DT));
+        const snapNow = world.getInterpolatedRenderSnapshot(interpAlpha, false);
+        snapForFrame = snapNow;
+        lastDeathPhase = snapNow.deathAnim.phase;
         const telNow = world.getTelemetry();
+
+        // Celebrate crossing previous best distance live during the run!
+        const liveDist = Math.floor(telNow.maxDistanceM);
+        if (
+          !recordBrokenThisRunRef.current &&
+          bestDistanceRef.current >= 15 &&
+          liveDist > bestDistanceRef.current &&
+          !telNow.crashed
+        ) {
+          recordBrokenThisRunRef.current = true;
+          audio.playRecordAchieved();
+          triggerJamshidReaction('record');
+          fx.spawnPopup(
+            snapNow.chassisPos.x,
+            snapNow.chassisPos.y + 1.5,
+            APP_STRINGS.hud.newRecordPopup,
+            '#34D399',
+            1.35
+          );
+        }
 
         dustCooldownRef.current -= rawDt;
         if (
@@ -595,36 +755,47 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         }
 
         fx.update(rawDt * timeScale, stage.gravity);
-        sound.updateEngine(telNow.rpmRatio, input.throttle, telNow.fuelPct <= 0.05, telNow.crashed);
+        audio.updateEngine({
+          rpmRatio: telNow.rpmRatio,
+          throttle: input.throttle,
+          brake: input.brake,
+          speedKmh: telNow.speedKmh,
+          rearGrounded: snapNow.rearGrounded,
+          frontGrounded: snapNow.frontGrounded,
+          fuelEmpty: telNow.fuelPct <= 0.05,
+          crashed: telNow.crashed,
+        });
 
-        // Responsive camera framing adapted to live viewport & aspect ratio (zero physics side-effects)
+        // Smooth responsive camera follow driven by interpolated vehicle pose
         const cam = cameraRef.current;
         const camCfg = layoutMetricsRef.current.camera;
         const speedMs = telNow.speedKmh / 3.6;
         const lookAheadX = snapNow.crashed
-          ? 0.55
+          ? 0.45
           : camCfg.lookAheadBaseM + Math.min(camCfg.lookAheadMaxExtraM, speedMs * 0.18);
-        const focusX =
-          snapNow.crashed && snapNow.detachedRider?.active
-            ? snapNow.chassisPos.x * 0.42 + snapNow.detachedRider.x * 0.58
-            : snapNow.chassisPos.x;
-        const focusY =
-          snapNow.crashed && snapNow.detachedRider?.active
-            ? snapNow.chassisPos.y * 0.42 + snapNow.detachedRider.y * 0.58
-            : snapNow.chassisPos.y;
+        const focusX = snapNow.crashed
+          ? snapNow.chassisPos.x * 0.30 + snapNow.torsoPos.x * 0.70
+          : snapNow.chassisPos.x;
+        const focusY = snapNow.crashed
+          ? snapNow.chassisPos.y * 0.30 + snapNow.torsoPos.y * 0.70
+          : snapNow.chassisPos.y;
         const targetX = focusX + lookAheadX;
-        const targetY = focusY + camCfg.verticalOffsetM + Math.min(1.25, telNow.airTimeSec * 0.58);
+        const targetY =
+          focusY +
+          camCfg.verticalOffsetM +
+          (snapNow.crashed ? 0.15 : Math.min(1.15, telNow.airTimeSec * 0.52));
 
-        const speedZoomOut = Math.min(
-          camCfg.maxSpeedZoomOut,
-          speedMs * 0.55 + telNow.airTimeSec * 5.2
-        );
+        const speedZoomOut = snapNow.crashed
+          ? Math.min(camCfg.maxSpeedZoomOut * 0.45, 4.0)
+          : Math.min(camCfg.maxSpeedZoomOut, speedMs * 0.52 + telNow.airTimeSec * 4.6);
         const targetZoom = Math.max(camCfg.minZoom, camCfg.baseZoom - speedZoomOut);
 
-        const lerpAlpha = 1 - Math.exp(-6.5 * rawDt);
-        cam.x += (targetX - cam.x) * lerpAlpha;
-        cam.y += (targetY - cam.y) * (1 - Math.exp(-5.0 * rawDt));
-        cam.zoom += (targetZoom - cam.zoom) * (1 - Math.exp(-3.4 * rawDt));
+        const lerpX = 1 - Math.exp(-7.2 * rawDt);
+        const lerpY = 1 - Math.exp(-(telNow.airTimeSec > 0.25 ? 4.4 : 5.6) * rawDt);
+        const lerpZoom = 1 - Math.exp(-3.8 * rawDt);
+        cam.x += (targetX - cam.x) * lerpX;
+        cam.y += (targetY - cam.y) * lerpY;
+        cam.zoom += (targetZoom - cam.zoom) * lerpZoom;
         cam.anchorXFrac = camCfg.anchorXFrac;
         cam.anchorYFrac = camCfg.anchorYFrac;
 
@@ -640,7 +811,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 
         if (!runEndedRef.current) {
           const triggerFromCrash =
-            telNow.gameOverReason === 'DRIVER_DOWN' && slowMoCrashTimerRef.current >= 1.85;
+            telNow.gameOverReason === 'DRIVER_DOWN' && snapNow.deathAnim.readyForGameOver;
           const triggerFromFuel = telNow.gameOverReason === 'OUT_OF_FUEL';
           if (triggerFromCrash || triggerFromFuel) {
             runEndedRef.current = true;
@@ -657,6 +828,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               runCoins: telNow.runCoins,
               stuntBonusCoins: telNow.stuntBonusCoins,
               flipsCount: telNow.flipsCount,
+              wheeliesCount: telNow.wheeliesCount,
             });
           }
         }
@@ -664,27 +836,40 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         paintHudRefs(telNow, now);
       }
 
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const targetW = Math.max(1, Math.round(rect.width * dpr));
-      const targetH = Math.max(1, Math.round(rect.height * dpr));
+      // High-resolution DPR support (up to 2.0) for crisp anti-pixelated graphics on modern displays
+      const viewW = viewportSizeRef.current.width;
+      const viewH = viewportSizeRef.current.height;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.max(1, Math.round(viewW * dpr));
+      const targetH = Math.max(1, Math.round(viewH * dpr));
       const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;
       if (sizeChanged) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
 
+      let renderDurationMs = 0;
       if (!isPaused || dirtyWhilePausedRef.current || sizeChanged) {
         dirtyWhilePausedRef.current = false;
+        const rendT0 = performance.now();
         ctx.save();
         ctx.scale(dpr, dpr);
-        const snap = world.getRenderSnapshot();
+        const snap = snapForFrame ?? world.getRenderSnapshot(false);
         const bestDist = bestDistanceRef.current;
-        const bestGroundY = bestDist > 0 ? evaluateArcadeTerrainY(stageIdRef.current, bestDist) : 0;
+        let bestGroundY = 0;
+        if (bestDist > 0) {
+          const bc = bestGroundCacheRef.current;
+          if (bc.stageId !== stageIdRef.current || bc.bestDist !== bestDist) {
+            bc.stageId = stageIdRef.current;
+            bc.bestDist = bestDist;
+            bc.y = evaluateArcadeTerrainY(stageIdRef.current, bestDist);
+          }
+          bestGroundY = bc.y;
+        }
         renderMotorcycleScene(
           ctx,
-          rect.width,
-          rect.height,
+          viewW,
+          viewH,
           cameraRef.current,
           snap,
           fxRef.current,
@@ -694,13 +879,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           customSprites
         );
         ctx.restore();
+        renderDurationMs = performance.now() - rendT0;
 
-        // Publish live projected screen bounding box of motorcycle + Jamshid for automated layout checks
         if (now - lastHud.lastBoundsMs >= 160 || sizeChanged) {
           lastHud.lastBoundsMs = now;
           const cam = cameraRef.current;
-          const anchorX = rect.width * (cam.anchorXFrac ?? 0.34);
-          const anchorY = rect.height * (cam.anchorYFrac ?? 0.56);
+          const anchorX = viewW * (cam.anchorXFrac ?? 0.34);
+          const anchorY = viewH * (cam.anchorYFrac ?? 0.56);
           const cx = anchorX + (snap.chassisPos.x - cam.x) * cam.zoom;
           const cy = anchorY - (snap.chassisPos.y - cam.y) * cam.zoom;
           const left = Math.round(cx - 1.15 * cam.zoom);
@@ -711,12 +896,16 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         }
       }
 
+      if (!isPaused) {
+        frameIntervalBuf[perfWriteIdx] = frameIntervalMs;
+        physicsMsBuf[perfWriteIdx] = physDurationMs;
+        renderMsBuf[perfWriteIdx] = renderDurationMs;
+        perfWriteIdx = (perfWriteIdx + 1) % PERF_CAP;
+        perfCount++;
+      }
+
       if (!pausedRef.current) {
-        yieldTimerId = window.setTimeout(() => {
-          if (!disposed && !pausedRef.current) {
-            scheduleNextFrame();
-          }
-        }, 12);
+        scheduleNextFrame();
       }
     };
 
@@ -727,15 +916,28 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       resumeLoopRef.current = null;
       unsubSprites();
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(yieldTimerId);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
-      sound.dispose();
+      if (perfWin.__GAME_PERF__) {
+        delete perfWin.__GAME_PERF__;
+      }
+      // Silence engine on unmount without disposing the persistent shared GameAudioManager
+      audio.setEngineActive(false);
     };
   }, [syncPedalAttributes]);
 
   const { hud, controls } = layoutMetrics;
+
+  const pivotX = uiSprites.needlePivot?.pivotNormX ?? 0.5;
+  const pivotY = uiSprites.needlePivot?.pivotNormY ?? 0.907;
+  const needleAspect = uiSprites.speedoNeedle
+    ? uiSprites.speedoNeedle.width / uiSprites.speedoNeedle.height
+    : 0.186;
+  const needleHeightPct = 41 / Math.max(0.2, pivotY);
+  const needleWidthPct = needleHeightPct * needleAspect;
+  const needleLeftPct = 50 - pivotX * needleWidthPct;
+  const needleTopPct = 50 - pivotY * needleHeightPct;
 
   return (
     <div
@@ -750,13 +952,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         className="block w-full h-full touch-none"
       />
 
-      {/* Minimalist Safe-Area Responsive Gameplay HUD Overlay */}
+      {/* Responsive Safe-Area Gameplay HUD using all Custom Extracted UI Sprites */}
       <div
         dir="ltr"
         data-testid="gameplay-hud"
         className="pointer-events-none absolute inset-0 z-10"
       >
-        {/* TOP SAFE-AREA BAR: Single non-overlapping flex row */}
+        {/* TOP SAFE-AREA BAR: Single clean non-overlapping flex row */}
         <div
           style={{
             top: `calc(var(--safe-top) + ${hud.topPadding}px)`,
@@ -765,33 +967,49 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           }}
           className="absolute flex items-start justify-between gap-2"
         >
-          {/* TOP-LEFT: Compact Telemetry Cluster (Coins, Distance, Fuel, + Inline Speed on narrow portrait) */}
+          {/* TOP-LEFT: Custom Coin, Checkered Flag & Fuel Can Sprites */}
           <div
             data-testid="hud-top-left"
-            className="tehran-hud-chip rounded-2xl px-2 sm:px-3 py-1.5 flex flex-col gap-1.5 min-w-0"
+            className="tehran-hud-chip rounded-2xl px-2 sm:px-3 py-1.5 flex flex-col gap-1 min-w-0"
           >
-            {/* Row 1: Coins + Distance */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-              <div className="flex items-center gap-1 shrink-0">
-                <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F5B841] shrink-0" aria-hidden="true" />
+            {/* Row 1: Custom Gold Coin + Checkered Flag */}
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                {uiSprites.iconCoin ? (
+                  <img
+                    src={uiSprites.iconCoin.url}
+                    alt=""
+                    draggable={false}
+                    className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.5)]"
+                  />
+                ) : (
+                  <span className="w-5 h-5 rounded-full bg-[#E8A938] shrink-0" />
+                )}
                 <span
                   ref={coinTextRef}
                   data-testid="hud-coins"
-                  className="text-xs sm:text-sm font-extrabold text-[#FFF7E6] tabular-nums leading-none"
+                  className="text-sm sm:text-base font-black text-[#FFF7E6] tabular-nums leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
                 >
                   {formatPersianNumber(0)}
                 </span>
               </div>
 
-              <span aria-hidden="true" className="w-px h-3 bg-[#F5ECDA]/20 shrink-0" />
-
-              <div className="flex items-center gap-1 min-w-0">
-                <Flag className="w-3.5 h-3.5 text-[#E6D9C2]/90 shrink-0" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 min-w-0">
+                {uiSprites.iconFlag ? (
+                  <img
+                    src={uiSprites.iconFlag.url}
+                    alt=""
+                    draggable={false}
+                    className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.5)]"
+                  />
+                ) : (
+                  <span className="w-5 h-5 rounded bg-white/80 shrink-0" />
+                )}
                 <span
                   ref={distTextRef}
                   dir="rtl"
                   data-testid="hud-distance"
-                  className="text-xs sm:text-sm font-bold text-[#F6EFE2] tabular-nums leading-none whitespace-nowrap truncate"
+                  className="text-xs sm:text-sm font-extrabold text-[#F6EFE2] tabular-nums leading-none whitespace-nowrap truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
                 >
                   {hud.compactTopLayout
                     ? `${formatPersianNumber(0)} متر`
@@ -800,12 +1018,21 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               </div>
             </div>
 
-            {/* Row 2: Slim Fuel Gauge (+ Inline Speed on narrow portrait viewports) */}
-            <div ref={fuelWrapRef} className="flex items-center gap-1.5 sm:gap-2">
-              <Fuel className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
+            {/* Row 2: Custom Red Fuel Can Sprite + Compact Fuel Gauge */}
+            <div ref={fuelWrapRef} className="flex items-center gap-1.5">
+              {uiSprites.iconFuel ? (
+                <img
+                  src={uiSprites.iconFuel.url}
+                  alt=""
+                  draggable={false}
+                  className="w-4 h-5 sm:w-5 sm:h-6 object-contain shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.5)]"
+                />
+              ) : (
+                <span className="w-4 h-5 rounded bg-red-600 shrink-0" />
+              )}
               <div
                 style={{ width: `${hud.fuelBarWidth}px` }}
-                className="h-2.5 rounded-full bg-[#120F0D]/90 border border-[#F5ECDA]/28 p-[1.5px] overflow-hidden shrink-0"
+                className="h-2.5 sm:h-3 rounded-full bg-[#14110F]/90 border border-[#F5ECDA]/38 p-[1.5px] overflow-hidden shrink-0"
               >
                 <div
                   ref={fuelBarFillRef}
@@ -814,73 +1041,36 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
                   style={{ width: '100%' }}
                 />
               </div>
-
-              {hud.compactTopLayout && (
-                <>
-                  <span aria-hidden="true" className="w-px h-3 bg-[#F5ECDA]/20 shrink-0" />
-                  <div className="flex items-baseline gap-1 shrink-0" dir="rtl" data-testid="hud-speedometer">
-                    <span
-                      ref={speedInlineValueRef}
-                      data-testid="hud-speed-value"
-                      className="text-xs font-black text-[#F5B841] tabular-nums leading-none"
-                    >
-                      {formatPersianNumber(0)}
-                    </span>
-                    <span className="text-[10px] font-semibold text-[#E6D9C2]/80 leading-none whitespace-nowrap">
-                      کم/س
-                    </span>
-                  </div>
-                </>
-              )}
             </div>
           </div>
 
-          {/* TOP-CENTER: Compact Digital Speed + Timer (Landscape / Tablet / Desktop only) */}
+          {/* TOP-CENTER: Custom Stopwatch Sprite Timer Capsule (shown when width >= 540px) */}
           {!hud.compactTopLayout && (
             <div
               data-testid="hud-top-center"
-              className="tehran-hud-chip rounded-2xl px-3 py-1.5 flex items-center gap-3 shrink-0"
+              className="tehran-hud-chip rounded-full px-3 py-1 flex items-center gap-1.5 shrink-0"
             >
-              {/* Compact Speed Readout + Mini Progress Bar */}
-              <div className="flex flex-col items-center gap-1 min-w-[68px]" data-testid="hud-speedometer">
-                <div className="flex items-baseline gap-1" dir="rtl">
-                  <span
-                    ref={speedValueRef}
-                    data-testid="hud-speed-value"
-                    className="text-base sm:text-lg font-black text-[#FFF7E6] tabular-nums leading-none"
-                  >
-                    {formatPersianNumber(0)}
-                  </span>
-                  <span className="text-[10px] font-bold text-[#E6D9C2]/80 leading-none">
-                    کم/س
-                  </span>
-                </div>
-                <div className="w-full h-1 rounded-full bg-[#F5ECDA]/15 overflow-hidden">
-                  <div
-                    ref={speedBarFillRef}
-                    className="h-full rounded-full bg-[#F5B841] transition-[width] duration-75"
-                    style={{ width: '0%' }}
-                  />
-                </div>
-              </div>
-
-              <span aria-hidden="true" className="w-px h-6 bg-[#F5ECDA]/18 shrink-0" />
-
-              {/* Timer */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Timer className="w-4 h-4 text-[#E6D9C2]/80 shrink-0" aria-hidden="true" />
-                <span
-                  ref={timerTextRef}
-                  data-testid="hud-timer"
-                  className="text-xs sm:text-sm font-extrabold text-[#FFF7E6] tabular-nums min-w-[42px] text-center leading-none"
-                >
-                  {formatPersianTimer(0)}
-                </span>
-              </div>
+              {uiSprites.iconStopwatch ? (
+                <img
+                  src={uiSprites.iconStopwatch.url}
+                  alt=""
+                  draggable={false}
+                  className="w-4 h-5 sm:w-5 sm:h-6 object-contain shrink-0"
+                />
+              ) : (
+                <span className="w-4 h-4 rounded-full border-2 border-[#F5ECDA]/80 shrink-0" />
+              )}
+              <span
+                ref={timerTextRef}
+                data-testid="hud-timer"
+                className="text-sm sm:text-base font-extrabold text-[#FFF7E6] tabular-nums min-w-[44px] text-center leading-none"
+              >
+                {formatPersianTimer(0)}
+              </span>
             </div>
           )}
 
-          {/* TOP-RIGHT: Compact Unified Action Controls */}
+          {/* TOP-RIGHT: Custom Frosted-Glass & Gold Action Sprite Buttons */}
           <div
             data-testid="hud-top-right"
             style={{ gap: `${hud.actionGap}px` }}
@@ -888,46 +1078,104 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           >
             <button
               type="button"
+              data-testid="global-mute-btn"
               onClick={onToggleSound}
-              aria-label={soundMuted ? 'وصل صدا' : 'قطع صدا'}
+              aria-label={soundMuted ? APP_STRINGS.hud.soundUnmute : APP_STRINGS.hud.soundMute}
+              aria-pressed={soundMuted}
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
-              className="tehran-hud-chip rounded-xl flex items-center justify-center text-[#F6EFE2] hover:border-[#F5ECDA]/45 active:scale-95 transition-transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
+              className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              {soundMuted ? (
-                <VolumeX className="w-4 h-4 text-rose-300" aria-hidden="true" />
+              {soundMuted && uiSprites.btnSoundMuted ? (
+                <img
+                  src={uiSprites.btnSoundMuted.url}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
+              ) : !soundMuted && uiSprites.btnSoundOn ? (
+                <img
+                  src={uiSprites.btnSoundOn.url}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
               ) : (
-                <Volume2 className="w-4 h-4 text-[#F6EFE2]" aria-hidden="true" />
+                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                  {APP_STRINGS.hud.soundShort}
+                </span>
               )}
             </button>
 
             <button
               type="button"
-              onClick={onQuickRestart}
-              aria-label="شروع مجدد"
+              onClick={() => {
+                getSharedAudioManager().playUiClick();
+                onQuickRestart();
+              }}
+              aria-label={APP_STRINGS.hud.restart}
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
-              className="tehran-hud-chip rounded-xl flex items-center justify-center text-[#F6EFE2] hover:border-[#F5ECDA]/45 active:scale-95 transition-transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
+              className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              {uiSprites.btnRestart ? (
+                <img
+                  src={uiSprites.btnRestart.url}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
+              ) : (
+                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                  {APP_STRINGS.hud.restartShort}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
-              onClick={onOpenGarage}
-              aria-label="بازگشت به گاراژ"
+              onClick={() => {
+                getSharedAudioManager().playMenuTransition();
+                onOpenGarage?.();
+              }}
+              aria-label={APP_STRINGS.hud.garage}
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
-              className="tehran-hud-chip rounded-xl flex items-center justify-center text-[#F6EFE2] hover:border-[#F5ECDA]/45 active:scale-95 transition-transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
+              className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              <Home className="w-4 h-4" aria-hidden="true" />
+              {uiSprites.btnHome ? (
+                <img
+                  src={uiSprites.btnHome.url}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+                />
+              ) : (
+                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                  {APP_STRINGS.hud.garageShort}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
-              onClick={onPauseRequest}
-              aria-label="توقف بازی"
+              onClick={() => {
+                getSharedAudioManager().playUiClick();
+                onPauseRequest();
+              }}
+              aria-label={APP_STRINGS.hud.pause}
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
-              className="rounded-xl bg-[#E8A938] hover:bg-[#F3BA4E] border border-[#FFF7E6]/50 shadow-[0_4px_12px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1C1815] active:scale-95 transition-transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF7E6]"
+              className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF7E6]"
             >
-              <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
+              {uiSprites.btnPause ? (
+                <img
+                  src={uiSprites.btnPause.url}
+                  alt=""
+                  draggable={false}
+                  className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
+                />
+              ) : (
+                <span className="w-full h-full rounded-xl bg-[#E8A938] border border-[#FFF7E6]/60 flex items-center justify-center text-[10px] font-black text-[#1C1815]">
+                  {APP_STRINGS.hud.pauseShort}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -944,7 +1192,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               ref={outOfFuelTimerTextRef}
               className="arcade-stroke-sm text-lg sm:text-2xl font-black text-[#FEF08A] tabular-nums"
             >
-              بنزین تموم شد!
+              {APP_STRINGS.hud.outOfFuelAlert}
             </span>
           </div>
 
@@ -955,15 +1203,75 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
             className="items-center justify-center"
           >
             <span className="arcade-stroke text-4xl sm:text-6xl font-black text-[#EF4444]">
-              کله کردی!
+              {APP_STRINGS.hud.driverDownAlert}
             </span>
           </div>
         </div>
+
+        {/* BOTTOM-CENTER: Compact Scaled Custom Speedometer Dial + Standalone Rotating Needle */}
+        <div
+          data-testid="hud-speedometer"
+          style={{
+            left: '50%',
+            transform: 'translateX(-50%)',
+            bottom: `calc(var(--safe-bottom) + ${Math.max(6, controls.edgeInsetBottom - 2)}px)`,
+            width: `${controls.speedoSize}px`,
+            height: `${controls.speedoSize}px`,
+          }}
+          className="absolute pointer-events-none select-none"
+        >
+          {uiSprites.speedoDial ? (
+            <img
+              src={uiSprites.speedoDial.url}
+              alt={APP_STRINGS.hud.speedometer}
+              draggable={false}
+              className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.52)]"
+            />
+          ) : (
+            <div className="absolute inset-0 rounded-full bg-[#1C1815]/90 border-2 border-[#F5ECDA]/70" />
+          )}
+
+          <div className="absolute inset-x-0 bottom-[14%] flex flex-col items-center justify-center pointer-events-none">
+            <span
+              ref={speedValueRef}
+              data-testid="hud-speed-value"
+              className="text-xs sm:text-sm font-black text-[#FFF7E6] tabular-nums leading-none text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+            >
+              {formatPersianNumber(0)}
+            </span>
+            <span
+              dir="rtl"
+              className="text-[7px] sm:text-[8px] font-bold text-[#E6D9C2]/85 leading-none mt-0.5"
+            >
+              {APP_STRINGS.hud.kmhShort}
+            </span>
+          </div>
+
+          {uiSprites.speedoNeedle && (
+            <img
+              ref={speedoNeedleRef}
+              data-testid="hud-speedo-needle"
+              src={uiSprites.speedoNeedle.url}
+              alt=""
+              draggable={false}
+              style={{
+                left: `${needleLeftPct.toFixed(3)}%`,
+                top: `${needleTopPct.toFixed(3)}%`,
+                width: `${needleWidthPct.toFixed(3)}%`,
+                height: `${needleHeightPct.toFixed(3)}%`,
+                transformOrigin: `${(pivotX * 100).toFixed(2)}% ${(pivotY * 100).toFixed(2)}%`,
+                transform: 'rotate(-90deg)',
+              }}
+              className="absolute object-contain pointer-events-none will-change-transform"
+            />
+          )}
+        </div>
       </div>
 
-      {/* Dedicated Safe-Area Responsive Gas & Brake Controls */}
+      {/* Dedicated Safe-Area Responsive Gas & Brake Custom Sprite Controls */}
       <ControlLayout
         metrics={controls}
+        uiSprites={uiSprites}
         brakeBtnRef={brakeBtnRef}
         gasBtnRef={gasBtnRef}
         onControlChange={handleTouchControlChange}
