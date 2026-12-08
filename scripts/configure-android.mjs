@@ -31,8 +31,23 @@ function pruneUnusedRuntimeAssets(basePublicDir) {
 // Prune dist/ before Capacitor sync copies web assets into android/
 pruneUnusedRuntimeAssets(distDir);
 
+function writeStrictCordovaConfigXml() {
+  const xmlDir = path.join(androidDir, 'app/src/main/res/xml');
+  if (!fs.existsSync(xmlDir)) return;
+  fs.writeFileSync(
+    path.join(xmlDir, 'config.xml'),
+    `<?xml version='1.0' encoding='utf-8'?>
+<widget version="1.0.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+  <access origin="https://localhost/*" />
+</widget>
+`,
+    'utf8'
+  );
+}
+
 if (process.argv.includes('--prune-only')) {
   pruneUnusedRuntimeAssets(path.join(androidDir, 'app/src/main/assets/public'));
+  writeStrictCordovaConfigXml();
   process.exit(0);
 }
 
@@ -49,10 +64,37 @@ execFileSync(process.execPath, [path.join(rootDir, 'scripts/generate-android-ass
 // 2. Prune unused assets inside android/ if already synced
 pruneUnusedRuntimeAssets(path.join(androidDir, 'app/src/main/assets/public'));
 
-// 3. Configure AndroidManifest.xml (sensorLandscape + disallow cleartext HTTP)
+// 3. Configure AndroidManifest.xml (sensorLandscape + disallow cleartext HTTP + disable backup + networkSecurityConfig)
+const xmlDir = path.join(androidDir, 'app/src/main/res/xml');
+fs.mkdirSync(xmlDir, { recursive: true });
+fs.writeFileSync(
+  path.join(xmlDir, 'network_security_config.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
+`,
+  'utf8'
+);
+fs.writeFileSync(
+  path.join(xmlDir, 'file_paths.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="my_cache_images" path="." />
+</paths>
+`,
+  'utf8'
+);
+writeStrictCordovaConfigXml();
+console.log('Configured res/xml/{network_security_config,file_paths,config}.xml');
+
 const manifestPath = path.join(androidDir, 'app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
+  manifest = manifest.replace(/android:allowBackup="true"/g, 'android:allowBackup="false"');
+  if (!manifest.includes('android:allowBackup=')) {
+    manifest = manifest.replace(/<application\b/, '<application\n        android:allowBackup="false"');
+  }
   if (!manifest.includes('android:screenOrientation=')) {
     manifest = manifest.replace(
       /<activity([\s\S]*?android:name="[^"]*MainActivity")/,
@@ -65,8 +107,14 @@ if (fs.existsSync(manifestPath)) {
       '<application\n        android:usesCleartextTraffic="false"'
     );
   }
+  if (!manifest.includes('android:networkSecurityConfig=')) {
+    manifest = manifest.replace(
+      /<application\b/,
+      '<application\n        android:networkSecurityConfig="@xml/network_security_config"'
+    );
+  }
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('Configured AndroidManifest.xml: sensorLandscape + usesCleartextTraffic=false');
+  console.log('Configured AndroidManifest.xml: sensorLandscape, allowBackup=false, networkSecurityConfig, usesCleartextTraffic=false');
 }
 
 // 4. Enable immersive fullscreen style + dark launch background + API 28+ shortEdges cutout fill
@@ -133,6 +181,11 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setGeolocationEnabled(false);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

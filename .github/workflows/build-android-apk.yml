@@ -147,7 +147,7 @@ jobs:
           APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
             echo "Verifying APK signature with $APKSIGNER"
-            "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK"
+            "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK" | tee ../myket-assets/RELEASE_SIGNING_CERT_FINGERPRINTS.txt
           fi
 
           cp "$RELEASE_APK" "../jamshid-motori-myket-release-v${APP_VERSION_NAME}.apk"
@@ -170,6 +170,7 @@ jobs:
             jamshid-motori-myket-release-*.apk
             jamshid-motori-myket-release-*.aab
             myket-assets/myket-icon-512.png
+            myket-assets/RELEASE_SIGNING_CERT_FINGERPRINTS.txt
           if-no-files-found: error
           retention-days: 90
 
@@ -181,4 +182,5 @@ jobs:
             jamshid-motori-*.apk
             jamshid-motori-*.aab
             myket-assets/myket-icon-512.png
+            myket-assets/RELEASE_SIGNING_CERT_FINGERPRINTS.txt
           generate_release_notes: true
