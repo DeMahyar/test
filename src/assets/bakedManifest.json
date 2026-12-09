@@ -1,12 +1,19 @@
 {
-  "version": 1,
-  "generatedAt": "2026-12-06T12:48:57.512Z",
+  "version": 2,
+  "generatedAt": "2026-12-08T18:41:10.046Z",
   "bikeBlueprint": {
     "metersPerPx": 0.0012201907790143083,
     "nativeWidth": 2400,
     "nativeHeight": 1790,
     "wheelCenterPx": 160,
     "wheelRadiusPx": 155.75
+  },
+  "bike2Blueprint": {
+    "metersPerPx": 0.0019554140127388533,
+    "nativeWidth": 1376,
+    "nativeHeight": 768,
+    "wheelCenterPx": 160,
+    "wheelRadiusPx": 153.0964467005076
   },
   "riderBlueprint": {
     "nativeWidth": 2400,
@@ -15,6 +22,14 @@
     "hipPivotY": 1155,
     "relativeScale": 0.905,
     "restPitchRad": 0.015
+  },
+  "rider2Blueprint": {
+    "nativeWidth": 2400,
+    "nativeHeight": 1792,
+    "hipPivotX": 935,
+    "hipPivotY": 1155,
+    "relativeScale": 0.675,
+    "restPitchRad": 0.032
   },
   "needlePivot": {
     "pivotX": 76,
@@ -25,48 +40,48 @@
   },
   "moto": {
     "bikeChassis": {
-      "url": "/assets/baked/moto/bike_chassis.webp",
+      "url": "/assets/baked/moto/bike1_chassis.webp",
       "width": 1024,
       "height": 764,
       "nativeWidth": 2400,
       "nativeHeight": 1790,
-      "bytes": 41034
+      "bytes": 40976
     },
     "wheel": {
-      "url": "/assets/baked/moto/wheel.webp",
+      "url": "/assets/baked/moto/bike1_wheel.webp",
       "width": 320,
       "height": 320,
       "nativeWidth": 640,
       "nativeHeight": 640,
-      "bytes": 33620
+      "bytes": 34444
     },
     "rearSwingarm": {
-      "url": "/assets/baked/moto/rear_swingarm.webp",
+      "url": "/assets/baked/moto/bike1_rear_swingarm.webp",
       "width": 320,
-      "height": 128,
-      "nativeWidth": 500,
-      "nativeHeight": 200,
-      "bytes": 7008,
-      "pivotX": 287.36,
-      "pivotY": 32,
-      "axleX": 32.32,
-      "axleY": 95.04,
-      "lengthPx": 262.71551762315073,
-      "scaleFactor": 0.64
+      "height": 131,
+      "nativeWidth": 508,
+      "nativeHeight": 208,
+      "bytes": 7014,
+      "pivotX": 285.3543307086614,
+      "pivotY": 34.01574803149606,
+      "axleX": 34.330708661417326,
+      "axleY": 96.06299212598425,
+      "lengthPx": 258.57826537711685,
+      "scaleFactor": 0.6299212598425197
     },
     "frontForkLeg": {
-      "url": "/assets/baked/moto/front_fork_leg.webp",
-      "width": 225,
+      "url": "/assets/baked/moto/bike1_front_fork_leg.webp",
+      "width": 227,
       "height": 320,
-      "nativeWidth": 235,
-      "nativeHeight": 334,
-      "bytes": 8862,
-      "pivotX": 47.87234042553192,
-      "pivotY": 47.87234042553192,
-      "axleX": 175.69148936170214,
-      "axleY": 270.47872340425533,
-      "lengthPx": 256.6930785542083,
-      "scaleFactor": 0.9574468085106383
+      "nativeWidth": 243,
+      "nativeHeight": 342,
+      "bytes": 8968,
+      "pivotX": 50.44444444444444,
+      "pivotY": 50.44444444444444,
+      "axleX": 175.1543209876543,
+      "axleY": 267.6358024691358,
+      "lengthPx": 250.44887563738894,
+      "scaleFactor": 0.934156378600823
     },
     "riderSeated": {
       "url": "/assets/baked/moto/rider_seated.webp",
@@ -75,6 +90,116 @@
       "nativeWidth": 2400,
       "nativeHeight": 1792,
       "bytes": 33838
+    },
+    "bikes": {
+      "cross125": {
+        "bikeChassis": {
+          "url": "/assets/baked/moto/bike1_chassis.webp",
+          "width": 1024,
+          "height": 764,
+          "nativeWidth": 2400,
+          "nativeHeight": 1790,
+          "bytes": 40976
+        },
+        "wheel": {
+          "url": "/assets/baked/moto/bike1_wheel.webp",
+          "width": 320,
+          "height": 320,
+          "nativeWidth": 640,
+          "nativeHeight": 640,
+          "bytes": 34444
+        },
+        "rearSwingarm": {
+          "url": "/assets/baked/moto/bike1_rear_swingarm.webp",
+          "width": 320,
+          "height": 131,
+          "nativeWidth": 508,
+          "nativeHeight": 208,
+          "bytes": 7014,
+          "pivotX": 285.3543307086614,
+          "pivotY": 34.01574803149606,
+          "axleX": 34.330708661417326,
+          "axleY": 96.06299212598425,
+          "lengthPx": 258.57826537711685,
+          "scaleFactor": 0.6299212598425197
+        },
+        "frontForkLeg": {
+          "url": "/assets/baked/moto/bike1_front_fork_leg.webp",
+          "width": 227,
+          "height": 320,
+          "nativeWidth": 243,
+          "nativeHeight": 342,
+          "bytes": 8968,
+          "pivotX": 50.44444444444444,
+          "pivotY": 50.44444444444444,
+          "axleX": 175.1543209876543,
+          "axleY": 267.6358024691358,
+          "lengthPx": 250.44887563738894,
+          "scaleFactor": 0.934156378600823
+        },
+        "thumbnail": {
+          "url": "/assets/baked/moto/bike1_thumb.webp",
+          "width": 340,
+          "height": 254,
+          "nativeWidth": 2400,
+          "nativeHeight": 1790,
+          "bytes": 19202
+        }
+      },
+      "desert_beast": {
+        "bikeChassis": {
+          "url": "/assets/baked/moto/bike2_chassis.webp",
+          "width": 1024,
+          "height": 572,
+          "nativeWidth": 1376,
+          "nativeHeight": 768,
+          "bytes": 76592
+        },
+        "wheel": {
+          "url": "/assets/baked/moto/bike2_wheel.webp",
+          "width": 320,
+          "height": 320,
+          "nativeWidth": 394,
+          "nativeHeight": 394,
+          "bytes": 58782
+        },
+        "rearSwingarm": {
+          "url": "/assets/baked/moto/bike2_rear_swingarm.webp",
+          "width": 320,
+          "height": 124,
+          "nativeWidth": 348,
+          "nativeHeight": 135,
+          "bytes": 10428,
+          "pivotX": 285.0574712643678,
+          "pivotY": 34.02298850574713,
+          "axleX": 34.48275862068965,
+          "axleY": 88.73563218390804,
+          "lengthPx": 256.4783811449131,
+          "scaleFactor": 0.9195402298850575
+        },
+        "frontForkLeg": {
+          "url": "/assets/baked/moto/bike2_front_fork_leg.webp",
+          "width": 166,
+          "height": 255,
+          "nativeWidth": 166,
+          "nativeHeight": 255,
+          "bytes": 8726,
+          "pivotX": 37,
+          "pivotY": 37,
+          "axleX": 127.5,
+          "axleY": 216.5,
+          "lengthPx": 201.02363045174565,
+          "scaleFactor": 1
+        },
+        "thumbnail": {
+          "url": "/assets/baked/moto/bike2_thumb.webp",
+          "width": 340,
+          "height": 190,
+          "nativeWidth": 1376,
+          "nativeHeight": 768,
+          "bytes": 29794
+        }
+      }
     }
   },
   "gameplayUi": {

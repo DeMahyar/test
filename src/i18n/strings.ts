@@ -1,10 +1,6 @@
 /**
  * Centralized Persian (fa-IR) localization and Jamshid character dialogue strings
  * for «جمشید موتوری» (Jamshid Rider).
- *
- * All player-facing UI copy, road metadata, upgrade labels, modals, and voice-synced
- * Jamshid reactions live here to guarantee natural colloquial Iranian Persian,
- * proper ZWNJ (نیم‌فاصله) typography, and zero scattered hardcoded strings.
  */
 
 export type DialogueEventType =
@@ -21,7 +17,7 @@ export interface JamshidDialogueLine {
   id: string;
   event: DialogueEventType;
   text: string;
-  /** Direction hint used by Gemini 3.8 TTS when synthesizing voice audio */
+  /** Direction hint used by Gemini TTS when synthesizing voice audio */
   voiceStyle: string;
 }
 
@@ -37,23 +33,28 @@ export const APP_STRINGS = {
   },
 
   loading: {
-    subtitle: 'در حال گرم کردن موتور جمشید...',
+    subtitle: 'در حال آماده‌سازی گاراژ...',
     ready: 'آماده حرکت!',
+    studioCredit: 'گروه بازی‌سازی جمشید',
   },
 
   nav: {
     ariaLabel: 'منوی اصلی جمشید موتوری',
     roadsTab: 'انتخاب جاده',
-    garageTab: 'گاراژ و ارتقا',
+    garageTab: 'تعویض موتور / گاراژ',
+    garageShortTab: 'گاراژ و ارتقا',
     startRun: 'بزن بریم!',
+    back: 'بازگشت',
   },
 
   roads: {
-    sectionTitle: 'کدوم جاده رو بریم؟',
+    sectionTitle: 'انتخاب مسیر و جاده',
     sectionHint: 'مسیری که دوست داری انتخاب کن و گازش رو بگیر',
-    selectedBadge: 'مسیر انتخابی',
-    chooseAction: 'انتخاب این جاده',
-    bestRecordLabel: 'بهترین رکورد',
+    selectedRouteBadge: 'مسیر انتخابی',
+    selectedBadge: 'انتخاب شده',
+    chooseAction: 'انتخاب مسیر',
+    unlockAction: 'باز کردن مسیر',
+    bestRecordLabel: 'رکورد',
     noRecordYet: 'هنوز رکوردی ثبت نشده',
     meterUnit: 'متر',
     chalus: {
@@ -61,43 +62,95 @@ export const APP_STRINGS = {
       tagline: 'جنگل‌های سرسبز البرز، پیچ‌های باصفا و تپه‌های جون‌دار برای تک‌چرخ',
       surfaceBadge: 'کوهستانی و سرسبز',
       difficultyLabel: 'متعادل',
+      signLabel: 'چالوس',
     },
     lut: {
       name: 'کویر لوت',
       tagline: 'تپه‌های طلایی شن، کلوت‌های داغ و پرش‌های هیجان‌انگیز کویری',
       surfaceBadge: 'شنی و پرشیب',
       difficultyLabel: 'چالشی',
+      signLabel: 'کویر لوت',
+    },
+    tehran: {
+      name: 'بزرگراه تهران',
+      tagline: 'بزرگراه همت در غروب تهران، پل‌های هوایی و رمپ‌های پرسرعت',
+      surfaceBadge: 'سرعتی و شهری',
+      difficultyLabel: 'پرسرعت',
+      signLabel: 'بزرگراه همت تهران',
+    },
+    forest: {
+      name: 'جنگل‌های شمال',
+      tagline: 'مسیرهای جنگلی مه آلود، پل‌های چوبی و تپه‌های لغزنده',
+      surfaceBadge: 'گل‌آلود و چالشی',
+      difficultyLabel: 'حرفه‌ای',
+      signLabel: 'جنگل‌های شمال',
     },
   },
 
   garage: {
     titlePrefix: 'گاراژ جمشید',
-    bikePreviewAria: 'پیش‌نمایش جمشید روی موتورسیکلت در گاراژ',
-    maxLevel: 'فول آپشن!',
+    headerTitle: 'گاراژ جمشید • تعویض و تیونینگ موتور',
+    headerSubtitle: 'تعویض و تیونینگ موتور',
+    tuningHeaderTitle: 'ارتقای تخصصی قطعات (تیونینگ)',
+    backToGarage: 'بازگشت به گاراژ',
+    tapBikeToTune: 'آماده تیونینگ',
+    openTuningBtn: 'تیونینگ و ارتقا',
+    bikePreviewAria: 'نمایش موتورسیکلت جمشید روی سکوی گاراژ',
+    selectedBikeBadge: 'انتخاب شده',
+    selectBikeBtn: 'انتخاب',
+    buyBikeBtnPrefix: 'خرید موتور',
+    lockedBadge: 'قفل',
+    comingSoonBadge: 'قفل (به‌زودی)',
+    needMoreCoinsToast: 'سکه کافی نداری!',
+    settingsTitle: 'تنظیمات',
+    settingsSoundLabel: 'صدای بازی و موتور',
+    settingsSoundOn: 'روشن',
+    settingsSoundOff: 'خاموش',
+    settingsControlsHint: 'با پدال گاز و ترمز یا کلیدهای جهت‌دار کنترل کن.',
+    settingsClose: 'بستن',
+    maxLevel: 'حداکثر سطح',
     maxBadge: 'حداکثر',
-    upgradeAction: 'ارتقا بده',
-    notEnoughCoins: 'سکه کم داری',
+    levelPrefix: 'سطح',
+    upgradeAction: 'ارتقا',
+    notEnoughCoins: 'سکه کمه',
     coinUnit: 'سکه',
+    statLabels: {
+      topSpeed: 'سرعت نهایی',
+      torque: 'شتاب و گشتاور',
+      suspension: 'نرمی کمک‌فنر',
+      balance: 'تعادل و کنترل',
+    },
     upgrades: {
       engine: {
         label: 'قدرت موتور',
-        shortDesc: 'گشتاور و شتاب بیشتر برای بالا رفتن از سربالایی‌های تند',
+        shortDesc: 'گشتاور و شتاب بیشتر برای سربالایی‌های تند',
         unit: 'نیوتن‌متر',
       },
       suspension: {
-        label: 'کمک‌فنر',
-        shortDesc: 'فرود نرم‌تر و کنترل بهتر روی دست‌اندازهای جاده',
+        label: 'کمک‌فنر مسابقه‌ای',
+        shortDesc: 'فرود نرم‌تر و کنترل بهتر روی دست‌اندازها',
         unitPrefix: 'نرمی',
       },
       tires: {
-        label: 'لاستیک و چسبندگی',
-        shortDesc: 'چسبندگی محکم‌تر روی آسفالت، خاک و شن‌های کویر',
-        unitPrefix: 'اصطکاک',
+        label: 'لاستیک آفرود عاج‌دار',
+        shortDesc: 'چسبندگی محکم‌تر روی خاک و شن کویر',
+        unitPrefix: 'چسبندگی',
       },
       balance: {
         label: 'تعادل و شاسی',
-        shortDesc: 'حفظ تعادل دقیق‌تر در هوا و تک‌چرخ‌های حرفه‌ای‌تر',
-        unitPrefix: 'تعادل',
+        shortDesc: 'کنترل دقیق‌تر در هوا و تک‌چرخ حرفه‌ای',
+        unitPrefix: 'پایداری',
+      },
+      exhaust: {
+        label: 'اگزوز و بوست',
+        shortDesc: 'افزایش شتاب آنی و نفس موتور در شیب‌ها',
+        unitPrefix: 'شتاب',
+      },
+      gearbox: {
+        label: 'گیربکس و زنجیر',
+        shortDesc: 'انتقال قدرت نرم‌تر و کلاچ تقویت‌شده',
+        baseLabel: 'کلاچ تقویت‌شده',
+        unitPrefix: 'دنده',
       },
     },
   },
@@ -106,6 +159,7 @@ export const APP_STRINGS = {
     soundMute: 'قطع صدا',
     soundUnmute: 'وصل صدا',
     soundShort: 'صدا',
+    settings: 'تنظیمات',
     restart: 'شروع مجدد',
     restartShort: 'مجدد',
     garage: 'بازگشت به گاراژ',
@@ -120,20 +174,21 @@ export const APP_STRINGS = {
     fuelRefilled: 'باک پر شد!',
     outOfFuelAlert: 'بنزین ته کشید!',
     secondsUnit: 'ثانیه',
-    driverDownAlert: 'کله کردی!',
     wheeliePopup: 'تک‌چرخ!',
     backflipPopup: 'پشتک!',
     frontflipPopup: 'وارو!',
-    airtimePopup: 'پرواز!',
+    airtimePopup: 'پرواز بلند!',
+    comboPopup: 'کومبو!',
     newRecordPopup: 'رکورد جدید!',
   },
 
   pause: {
     title: 'توقف بازی',
     subtitleSuffix: 'گاز و ترمز با پدال‌ها یا کلیدهای جهت‌دار',
-    resume: 'ادامه مسیر',
-    restart: 'شروع از اول',
+    resume: 'ادامه بازی',
+    restart: 'شروع مجدد',
     backToGarage: 'بازگشت به گاراژ',
+    soundSettings: 'تنظیمات صدا',
   },
 
   gameOver: {
@@ -141,12 +196,15 @@ export const APP_STRINGS = {
     outOfFuelTitle: 'بنزین تموم شد!',
     crashedTitle: 'جمشید زمین خورد!',
     newRecordPrefix: 'رکورد جدید در',
+    newRecordBadge: 'رکورد جدید!',
     distanceLabel: 'مسافت طی‌شده',
-    coinsEarnedLabel: 'سکه این دست',
+    bestRecordLabel: 'رکورد بهترین مسیر',
+    coinsEarnedLabel: 'سکه‌های این دست',
+    stuntScoreLabel: 'امتیاز حرکات نمایشی',
     flipsLabel: 'پشتک‌ها',
     wheeliesLabel: 'تک‌چرخ‌ها',
-    playAgain: 'یه دست دیگه!',
-    goToGarage: 'برو به گاراژ',
+    playAgain: 'شروع مجدد',
+    goToGarage: 'بازگشت به گاراژ',
   },
 } as const;
 

@@ -301,7 +301,13 @@ export class MotorcycleWorld {
   ) {
     this.config = { ...config };
     this.tuning = this.mergeTuning(DEFAULT_MOTORCYCLE_TUNING, tuningOverride);
-    if (stageOrTrack === 'countryside' || stageOrTrack === 'desert' || stageOrTrack === 'moon') {
+    if (
+      stageOrTrack === 'countryside' ||
+      stageOrTrack === 'desert' ||
+      stageOrTrack === 'tehran' ||
+      stageOrTrack === 'forest' ||
+      stageOrTrack === 'moon'
+    ) {
       this.stageId = stageOrTrack;
     } else {
       this.trackId = stageOrTrack;

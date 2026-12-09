@@ -15,7 +15,9 @@ import path from 'node:path';
 import sharp from 'sharp';
 import {
   BIKE_BLUEPRINT_GEOM,
+  BIKE2_BLUEPRINT_GEOM,
   RIDER_BLUEPRINT_GEOM,
+  RIDER2_BLUEPRINT_GEOM,
   removeWhiteBackgroundFloodFill,
   separateBikeLayers,
 } from '../src/assets/customSpriteProcessor';
@@ -35,6 +37,7 @@ const OUT_DIR = path.join(ROOT, 'public/assets/baked');
 
 const SOURCE_FILES = {
   motorcycle: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_48PM_4df85f01.jpg'),
+  motorcycle2: path.join(ROOT, 'public/assets/aistudio/Custom_dirt_bike_motorcycle_profile_11493400_f8e017fc.jpg'),
   combinedRef: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_45PM_8658cb1c.jpg'),
   rider: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_41PM_98317c74.jpg'),
   tehranBg: path.join(ROOT, 'public/assets/aistudio/new_4ef81f51.jpg'),
@@ -173,43 +176,10 @@ async function main() {
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  console.log('Baking gameplay motorcycle & rider assets...');
-  // 1. Motorcycle (BFS + enclosed spoke/frame pockets + wheel/swingarm/fork separation)
-  const bikeBuf = await decodeToRgba(SOURCE_FILES.motorcycle);
-  removeWhiteBackgroundFloodFill(bikeBuf.rgba, bikeBuf.width, bikeBuf.height, {
-    bgThreshold: 232,
-    maxChroma: 26,
-    removeEnclosedWhitePockets: true,
-    enclosedPocketThreshold: 240,
-    defringePasses: 2,
-  });
-  const separated = separateBikeLayers(
-    bikeBuf.rgba,
-    bikeBuf.width,
-    bikeBuf.height,
-    BIKE_BLUEPRINT_GEOM
-  );
-
-  const bikeChassis = await writeRgbaWebp(
-    'moto/bike_chassis.webp',
-    separated.chassisRgba,
-    bikeBuf.width,
-    bikeBuf.height,
-    1024,
-    92
-  );
-  const wheel = await writeRgbaWebp(
-    'moto/wheel.webp',
-    separated.wheel.rgba,
-    separated.wheel.size,
-    separated.wheel.size,
-    320,
-    92
-  );
-
+  console.log('Baking gameplay motorcycles (Bike 1 + Bike 2) & rider assets...');
   const bakeLink = async (
     outName: string,
-    link: typeof separated.rearSwingarm,
+    link: ReturnType<typeof separateBikeLayers>['rearSwingarm'],
     maxDim: number
   ): Promise<BakedLinkEntry> => {
     const entry = await writeRgbaWebp(outName, link.rgba, link.width, link.height, maxDim, 92);
@@ -224,8 +194,92 @@ async function main() {
       scaleFactor,
     };
   };
-  const rearSwingarm = await bakeLink('moto/rear_swingarm.webp', separated.rearSwingarm, 320);
-  const frontForkLeg = await bakeLink('moto/front_fork_leg.webp', separated.frontForkLeg, 320);
+
+  // 1A. Bike 1 ("کراس ۱۲۵ (ساده)")
+  const bikeBuf = await decodeToRgba(SOURCE_FILES.motorcycle);
+  removeWhiteBackgroundFloodFill(bikeBuf.rgba, bikeBuf.width, bikeBuf.height, {
+    bgThreshold: 232,
+    maxChroma: 26,
+    removeEnclosedWhitePockets: true,
+    enclosedPocketThreshold: 240,
+    defringePasses: 2,
+  });
+  const bike1Thumb = await writeRgbaWebp(
+    'moto/bike1_thumb.webp',
+    bikeBuf.rgba,
+    bikeBuf.width,
+    bikeBuf.height,
+    340,
+    90
+  );
+  const separated = separateBikeLayers(
+    bikeBuf.rgba,
+    bikeBuf.width,
+    bikeBuf.height,
+    BIKE_BLUEPRINT_GEOM
+  );
+
+  const bikeChassis = await writeRgbaWebp(
+    'moto/bike1_chassis.webp',
+    separated.chassisRgba,
+    bikeBuf.width,
+    bikeBuf.height,
+    1024,
+    92
+  );
+  const wheel = await writeRgbaWebp(
+    'moto/bike1_wheel.webp',
+    separated.wheel.rgba,
+    separated.wheel.size,
+    separated.wheel.size,
+    320,
+    92
+  );
+  const rearSwingarm = await bakeLink('moto/bike1_rear_swingarm.webp', separated.rearSwingarm, 320);
+  const frontForkLeg = await bakeLink('moto/bike1_front_fork_leg.webp', separated.frontForkLeg, 320);
+
+  // 1B. Bike 2 ("هیولای طلایی کویر") — border-starting BFS + enclosed spoke/frame pockets
+  const bike2Buf = await decodeToRgba(SOURCE_FILES.motorcycle2);
+  removeWhiteBackgroundFloodFill(bike2Buf.rgba, bike2Buf.width, bike2Buf.height, {
+    bgThreshold: 232,
+    maxChroma: 26,
+    removeEnclosedWhitePockets: true,
+    enclosedPocketThreshold: 240,
+    defringePasses: 2,
+  });
+  const bike2Thumb = await writeRgbaWebp(
+    'moto/bike2_thumb.webp',
+    bike2Buf.rgba,
+    bike2Buf.width,
+    bike2Buf.height,
+    340,
+    90
+  );
+  const separated2 = separateBikeLayers(
+    bike2Buf.rgba,
+    bike2Buf.width,
+    bike2Buf.height,
+    BIKE2_BLUEPRINT_GEOM
+  );
+
+  const bike2Chassis = await writeRgbaWebp(
+    'moto/bike2_chassis.webp',
+    separated2.chassisRgba,
+    bike2Buf.width,
+    bike2Buf.height,
+    1024,
+    92
+  );
+  const bike2Wheel = await writeRgbaWebp(
+    'moto/bike2_wheel.webp',
+    separated2.wheel.rgba,
+    separated2.wheel.size,
+    separated2.wheel.size,
+    320,
+    92
+  );
+  const bike2RearSwingarm = await bakeLink('moto/bike2_rear_swingarm.webp', separated2.rearSwingarm, 320);
+  const bike2FrontForkLeg = await bakeLink('moto/bike2_front_fork_leg.webp', separated2.frontForkLeg, 320);
 
   // 2. Seated Rider (strict border-starting BFS preserving white eyes, undershirt, sneakers)
   const riderBuf = await decodeToRgba(SOURCE_FILES.rider);
@@ -416,7 +470,7 @@ async function main() {
   }
 
   const manifest = {
-    version: 1,
+    version: 2,
     generatedAt: new Date().toISOString(),
     bikeBlueprint: {
       metersPerPx: BIKE_BLUEPRINT_GEOM.metersPerPx,
@@ -424,6 +478,13 @@ async function main() {
       nativeHeight: BIKE_BLUEPRINT_GEOM.nativeHeight,
       wheelCenterPx: separated.wheel.center * (wheel.width / separated.wheel.size),
       wheelRadiusPx: separated.wheel.radiusPx * (wheel.width / separated.wheel.size),
+    },
+    bike2Blueprint: {
+      metersPerPx: BIKE2_BLUEPRINT_GEOM.metersPerPx,
+      nativeWidth: BIKE2_BLUEPRINT_GEOM.nativeWidth,
+      nativeHeight: BIKE2_BLUEPRINT_GEOM.nativeHeight,
+      wheelCenterPx: separated2.wheel.center * (bike2Wheel.width / separated2.wheel.size),
+      wheelRadiusPx: separated2.wheel.radiusPx * (bike2Wheel.width / separated2.wheel.size),
     },
     riderBlueprint: {
       nativeWidth: RIDER_BLUEPRINT_GEOM.nativeWidth,
@@ -433,6 +494,14 @@ async function main() {
       relativeScale: RIDER_BLUEPRINT_GEOM.relativeScale,
       restPitchRad: RIDER_BLUEPRINT_GEOM.restPitchRad,
     },
+    rider2Blueprint: {
+      nativeWidth: RIDER2_BLUEPRINT_GEOM.nativeWidth,
+      nativeHeight: RIDER2_BLUEPRINT_GEOM.nativeHeight,
+      hipPivotX: RIDER2_BLUEPRINT_GEOM.hipPivotX,
+      hipPivotY: RIDER2_BLUEPRINT_GEOM.hipPivotY,
+      relativeScale: RIDER2_BLUEPRINT_GEOM.relativeScale,
+      restPitchRad: RIDER2_BLUEPRINT_GEOM.restPitchRad,
+    },
     needlePivot,
     moto: {
       bikeChassis,
@@ -440,6 +509,22 @@ async function main() {
       rearSwingarm,
       frontForkLeg,
       riderSeated,
+      bikes: {
+        cross125: {
+          bikeChassis,
+          wheel,
+          rearSwingarm,
+          frontForkLeg,
+          thumbnail: bike1Thumb,
+        },
+        desert_beast: {
+          bikeChassis: bike2Chassis,
+          wheel: bike2Wheel,
+          rearSwingarm: bike2RearSwingarm,
+          frontForkLeg: bike2FrontForkLeg,
+          thumbnail: bike2Thumb,
+        },
+      },
     },
     gameplayUi: {
       gasNormal,

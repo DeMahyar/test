@@ -29,23 +29,31 @@ export interface BikePhysicsProfile {
 }
 
 export interface BikeDefinition {
-  id: ShowcaseBikeId;
+  id: PlayableBikeId;
   name: string;
   shortName: string;
   subtitle: string;
   price: number;
   playable: boolean;
   defaultOwned: boolean;
-  comingSoon?: boolean;
   physics: BikePhysicsProfile;
 }
 
-export const BIKE_CATALOG: Record<ShowcaseBikeId, BikeDefinition> = {
+export interface ShowcaseBikeMeta {
+  id: ShowcaseBikeId;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  price: number;
+  playable: boolean;
+}
+
+export const BIKE_CATALOG: Record<PlayableBikeId, BikeDefinition> = {
   cross125: {
     id: 'cross125',
     name: 'کراس ۱۲۵ (ساده)',
     shortName: 'کراس ۱۲۵ (ساده)',
-    subtitle: 'کلاس: کراس ۱۲۵ • موتور پایه و سبک',
+    subtitle: 'کلاس: کراس ۱۲۵ استاندارد',
     price: 0,
     playable: true,
     defaultOwned: true,
@@ -66,7 +74,7 @@ export const BIKE_CATALOG: Record<ShowcaseBikeId, BikeDefinition> = {
   },
   desert_beast: {
     id: 'desert_beast',
-    name: 'هیولای طلایی کویر',
+    name: 'هیولای طلایی',
     shortName: 'هیولای طلایی',
     subtitle: 'کلاس: کراس سنگین ۳۵۰ • ارتقا یافته',
     price: DESERT_BEAST_PRICE,
@@ -87,38 +95,22 @@ export const BIKE_CATALOG: Record<ShowcaseBikeId, BikeDefinition> = {
       wheelVisualRadius: 0.388, // larger off-road wheel profile
     },
   },
+};
+
+export const SHOWCASE_BIKES: Record<ShowcaseBikeId, ShowcaseBikeMeta> = {
+  cross125: BIKE_CATALOG.cross125,
+  desert_beast: BIKE_CATALOG.desert_beast,
   suzuki1000: {
     id: 'suzuki1000',
     name: 'سوزوکی ۱۰۰۰ (قفل)',
     shortName: 'سوزوکی ۱۰۰۰ (قفل)',
-    subtitle: 'کلاس: سوپراسپرت ۱۰۰۰ • به‌زودی در گاراژ',
+    subtitle: 'کلاس: سوپراسپرت ۱۰۰۰ • به‌زودی',
     price: 85000,
     playable: false,
-    defaultOwned: false,
-    comingSoon: true,
-    physics: {
-      chassisMass: 108,
-      rearMotorTorqueBonus: 210,
-      maxWheelSpeedBonus: 14,
-      frontForkFreqBonus: 1.0,
-      frontForkDampingBonus: 0.1,
-      frontForkTravelBonus: 0.02,
-      rearShockFreqBonus: 1.0,
-      rearShockDampingBonus: 0.1,
-      rearSwingarmLimitDeg: 25,
-      wheelFrictionBonus: 0.22,
-      leanTorqueBonus: 65,
-      wheelVisualRadius: 0.38,
-    },
   },
 };
 
-export const SHOWCASE_BIKE_ORDER: ShowcaseBikeId[] = [
-  'cross125',
-  'desert_beast',
-  'suzuki1000',
-];
-
+export const SHOWCASE_BIKE_ORDER: ShowcaseBikeId[] = ['cross125', 'desert_beast', 'suzuki1000'];
 export const PLAYABLE_BIKE_IDS: PlayableBikeId[] = ['cross125', 'desert_beast'];
 
 export interface BikeUpgradeSet {
@@ -148,14 +140,14 @@ export interface BikePerformanceBarMetric {
 }
 
 /**
- * Computes the 4 live Garage performance meters matching the Tehran workshop HUD:
+ * Computes the 4 live Garage performance meters:
  * - سرعت نهایی (Top Speed)
  * - شتاب و گشتاور (Torque & Acceleration)
  * - نرمی کمک‌فنر (Suspension Plushness)
  * - تعادل و کنترل (Balance & Stability)
  */
 export function computeBikePerformanceBars(
-  bikeId: ShowcaseBikeId,
+  bikeId: PlayableBikeId,
   upgrades: BikeUpgradeSet
 ): BikePerformanceBarMetric[] {
   const bike = BIKE_CATALOG[bikeId] ?? BIKE_CATALOG.cross125;
@@ -166,16 +158,15 @@ export function computeBikePerformanceBars(
   const gbx = upgrades.gearbox - 1;
 
   const isBeast = bikeId === 'desert_beast';
-  const isSuzuki = bikeId === 'suzuki1000';
 
   const topSpeedVal = Math.round(
-    (isSuzuki ? 275 : isBeast ? 215 : 165) + eng * 6 + exh * 4 + gbx * 2
+    (isBeast ? 215 : 165) + eng * 6 + exh * 4 + gbx * 2
   );
   const torqueVal = Math.round(
     320 + bike.physics.rearMotorTorqueBonus + eng * 34 + exh * 14 + gbx * 18
   );
   const suspensionVal = +(
-    (isBeast ? 0.62 : isSuzuki ? 0.58 : 0.48) +
+    (isBeast ? 0.62 : 0.48) +
     sus * 0.04
   ).toFixed(2);
   const balanceVal = Math.round(

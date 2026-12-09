@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EndlessTerrainStream } from './terrain';
-import { getUpgradeCost, MAX_UPGRADE_LEVEL, STAGE_LIST, STAGES } from './stages';
+import {
+  applyStageUnlock,
+  createDefaultSaveData,
+  getUpgradeCost,
+  MAX_UPGRADE_LEVEL,
+  STAGE_LIST,
+  STAGES,
+} from './stages';
 import { MotorcycleWorld, ROAD_COIN_VALUE, WHEELIE_REWARD_COINS } from './motorcycleWorld';
 import { DEFAULT_PHYSICS_CONFIG } from './types';
 
-test('Every generated road coin across Chalus Road and Lut Desert is strictly worth 5 coins', () => {
+test('Every generated road coin across all 4 Iranian stages is strictly worth 5 coins', () => {
   for (const stage of STAGE_LIST) {
     const stream = new EndlessTerrainStream(stage.id);
     stream.ensureGeneratedTo(1200);
@@ -18,16 +25,33 @@ test('Every generated road coin across Chalus Road and Lut Desert is strictly wo
   }
 });
 
-test('STAGE_LIST exposes ONLY Chalus Road and Lut Desert (Moon is completely removed)', () => {
-  assert.equal(STAGE_LIST.length, 2);
+test('STAGE_LIST exposes all 4 Iranian stages with correct unlock prices and pure unlock logic', () => {
+  assert.equal(STAGE_LIST.length, 4);
   assert.deepEqual(
     STAGE_LIST.map((s) => s.id),
-    ['countryside', 'desert']
+    ['countryside', 'desert', 'tehran', 'forest']
   );
   assert.equal(STAGES.countryside.name, 'جاده چالوس');
+  assert.equal(STAGES.countryside.unlockPrice, 0);
   assert.equal(STAGES.desert.name, 'کویر لوت');
-  assert.ok(Boolean(STAGES.countryside.previewImageUrl));
-  assert.ok(Boolean(STAGES.desert.previewImageUrl));
+  assert.equal(STAGES.desert.unlockPrice, 5000);
+  assert.equal(STAGES.tehran.name, 'بزرگراه تهران');
+  assert.equal(STAGES.tehran.unlockPrice, 12000);
+  assert.equal(STAGES.forest.name, 'جنگل‌های شمال');
+  assert.equal(STAGES.forest.unlockPrice, 20000);
+  for (const s of STAGE_LIST) {
+    assert.ok(Boolean(s.previewImageUrl), `${s.id} must have previewImageUrl`);
+  }
+
+  const poor = { ...createDefaultSaveData(), coins: 11999 };
+  assert.equal(applyStageUnlock(poor, 'tehran').unlocked, false);
+
+  const rich = { ...createDefaultSaveData(), coins: 25000 };
+  const unlocked = applyStageUnlock(rich, 'tehran');
+  assert.equal(unlocked.unlocked, true);
+  assert.equal(unlocked.next.coins, 13000);
+  assert.equal(unlocked.next.ownedStages.tehran, true);
+  assert.equal(unlocked.next.selectedStage, 'tehran');
 });
 
 test('Upgrade cost curve scales smoothly for the 5-coin / 20-coin wheelie economy', () => {

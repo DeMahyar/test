@@ -3,8 +3,8 @@
  *
  * Eliminates all main-thread BFS flood-fill / 2400px canvas processing during startup.
  * Exposes pre-decoded `ImageBitmap | HTMLImageElement` sources for:
- * - Gameplay critical motorcycle & seated rider layers
- * - Garage showcase combined sprite
+ * - Both playable motorcycles (`cross125` and `desert_beast`) with articulated wheels/links
+ * - Seated Jamshid rider layer
  * - 19 articulated Jamshid ragdoll body parts (pre-shaded far-side limbs)
  */
 
@@ -12,14 +12,18 @@ import {
   BAKED_MANIFEST,
   getSharedAssetManager,
   type DrawableAssetSource,
+  type PlayableBikeId,
 } from './assetManager';
 import {
   BIKE_BLUEPRINT_GEOM,
+  BIKE2_BLUEPRINT_GEOM,
   RIDER_BLUEPRINT_GEOM,
+  RIDER2_BLUEPRINT_GEOM,
 } from './customSpriteProcessor';
 
 export const CUSTOM_ASSET_URLS = {
   motorcycle: BAKED_MANIFEST.moto.bikeChassis.url,
+  motorcycle2: BAKED_MANIFEST.moto.bikes.desert_beast.bikeChassis.url,
   wheel: BAKED_MANIFEST.moto.wheel.url,
   rearSwingarm: BAKED_MANIFEST.moto.rearSwingarm.url,
   frontForkLeg: BAKED_MANIFEST.moto.frontForkLeg.url,
@@ -34,7 +38,7 @@ export interface SuspensionLinkCanvas {
   axleX: number;
   axleY: number;
   lengthPx: number;
-  /** Scale factor applied relative to native 2400x1790 blueprint pixels. */
+  /** Scale factor applied relative to native blueprint pixels. */
   scaleFactor: number;
 }
 
@@ -46,11 +50,24 @@ export interface RagdollPartSprite {
   nativeHeight: number;
 }
 
+export interface BikeSpriteLayers {
+  ready: boolean;
+  bikeChassisCanvas: DrawableAssetSource | null;
+  wheelCanvas: DrawableAssetSource | null;
+  wheelCenterPx: number;
+  wheelRadiusPx: number;
+  rearSwingarm: SuspensionLinkCanvas | null;
+  frontForkLeg: SuspensionLinkCanvas | null;
+  thumbnailCanvas: DrawableAssetSource | null;
+}
+
 export interface CustomMotoSpriteBundle {
   ready: boolean;
   ragdollReady: boolean;
   showcaseReady: boolean;
   error: string | null;
+  bikes: Record<PlayableBikeId, BikeSpriteLayers>;
+  // Legacy Bike 1 top-level accessors kept for backward compatibility
   bikeChassisCanvas: DrawableAssetSource | null;
   wheelCanvas: DrawableAssetSource | null;
   wheelCenterPx: number;
@@ -64,6 +81,19 @@ export interface CustomMotoSpriteBundle {
 }
 
 let sharedBundle: CustomMotoSpriteBundle | null = null;
+
+function createEmptyBikeLayers(wheelCenterPx: number, wheelRadiusPx: number): BikeSpriteLayers {
+  return {
+    ready: false,
+    bikeChassisCanvas: null,
+    wheelCanvas: null,
+    wheelCenterPx,
+    wheelRadiusPx,
+    rearSwingarm: null,
+    frontForkLeg: null,
+    thumbnailCanvas: null,
+  };
+}
 
 export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
   if (sharedBundle) return sharedBundle;
@@ -80,11 +110,17 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
     ragdollParts[key] = null;
   }
 
+  const bikes: Record<PlayableBikeId, BikeSpriteLayers> = {
+    cross125: createEmptyBikeLayers(m.bikeBlueprint.wheelCenterPx, m.bikeBlueprint.wheelRadiusPx),
+    desert_beast: createEmptyBikeLayers(m.bike2Blueprint.wheelCenterPx, m.bike2Blueprint.wheelRadiusPx),
+  };
+
   const bundle: CustomMotoSpriteBundle = {
     ready: false,
     ragdollReady: false,
     showcaseReady: false,
     error: null,
+    bikes,
     bikeChassisCanvas: null,
     wheelCanvas: null,
     wheelCenterPx: m.bikeBlueprint.wheelCenterPx,
@@ -103,51 +139,72 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
     },
   };
 
-  const syncFromCache = () => {
-    const chassis = manager.getSource(m.moto.bikeChassis.url);
-    const wheel = manager.getSource(m.moto.wheel.url);
-    const rider = manager.getSource(m.moto.riderSeated.url);
-    const rearSrc = manager.getSource(m.moto.rearSwingarm.url);
-    const frontSrc = manager.getSource(m.moto.frontForkLeg.url);
+  const syncBikeSet = (bikeId: PlayableBikeId) => {
+    const meta = m.moto.bikes[bikeId];
+    const target = bundle.bikes[bikeId];
+    const chassis = manager.getSource(meta.bikeChassis.url);
+    const wheel = manager.getSource(meta.wheel.url);
+    const rearSrc = manager.getSource(meta.rearSwingarm.url);
+    const frontSrc = manager.getSource(meta.frontForkLeg.url);
+    const thumbSrc = manager.getSource(meta.thumbnail.url);
 
-    bundle.bikeChassisCanvas = chassis;
-    bundle.wheelCanvas = wheel;
-    bundle.riderCanvas = rider;
+    target.bikeChassisCanvas = chassis;
+    target.wheelCanvas = wheel;
+    target.thumbnailCanvas = thumbSrc;
 
-    if (rearSrc && !bundle.rearSwingarm) {
-      bundle.rearSwingarm = {
-        canvas: rearSrc,
-        pivotX: m.moto.rearSwingarm.pivotX,
-        pivotY: m.moto.rearSwingarm.pivotY,
-        axleX: m.moto.rearSwingarm.axleX,
-        axleY: m.moto.rearSwingarm.axleY,
-        lengthPx: m.moto.rearSwingarm.lengthPx,
-        scaleFactor: m.moto.rearSwingarm.scaleFactor,
-      };
-    } else if (!rearSrc) {
-      bundle.rearSwingarm = null;
+    if (rearSrc) {
+      if (!target.rearSwingarm || target.rearSwingarm.canvas !== rearSrc) {
+        target.rearSwingarm = {
+          canvas: rearSrc,
+          pivotX: meta.rearSwingarm.pivotX,
+          pivotY: meta.rearSwingarm.pivotY,
+          axleX: meta.rearSwingarm.axleX,
+          axleY: meta.rearSwingarm.axleY,
+          lengthPx: meta.rearSwingarm.lengthPx,
+          scaleFactor: meta.rearSwingarm.scaleFactor,
+        };
+      }
+    } else {
+      target.rearSwingarm = null;
     }
 
-    if (frontSrc && !bundle.frontForkLeg) {
-      bundle.frontForkLeg = {
-        canvas: frontSrc,
-        pivotX: m.moto.frontForkLeg.pivotX,
-        pivotY: m.moto.frontForkLeg.pivotY,
-        axleX: m.moto.frontForkLeg.axleX,
-        axleY: m.moto.frontForkLeg.axleY,
-        lengthPx: m.moto.frontForkLeg.lengthPx,
-        scaleFactor: m.moto.frontForkLeg.scaleFactor,
-      };
-    } else if (!frontSrc) {
-      bundle.frontForkLeg = null;
+    if (frontSrc) {
+      if (!target.frontForkLeg || target.frontForkLeg.canvas !== frontSrc) {
+        target.frontForkLeg = {
+          canvas: frontSrc,
+          pivotX: meta.frontForkLeg.pivotX,
+          pivotY: meta.frontForkLeg.pivotY,
+          axleX: meta.frontForkLeg.axleX,
+          axleY: meta.frontForkLeg.axleY,
+          lengthPx: meta.frontForkLeg.lengthPx,
+          scaleFactor: meta.frontForkLeg.scaleFactor,
+        };
+      }
+    } else {
+      target.frontForkLeg = null;
     }
 
-    bundle.ready =
+    target.ready =
       chassis !== null &&
       wheel !== null &&
-      rider !== null &&
-      bundle.rearSwingarm !== null &&
-      bundle.frontForkLeg !== null;
+      target.rearSwingarm !== null &&
+      target.frontForkLeg !== null;
+  };
+
+  const syncFromCache = () => {
+    syncBikeSet('cross125');
+    syncBikeSet('desert_beast');
+
+    const rider = manager.getSource(m.moto.riderSeated.url);
+    bundle.riderCanvas = rider;
+
+    const b1 = bundle.bikes.cross125;
+    bundle.bikeChassisCanvas = b1.bikeChassisCanvas;
+    bundle.wheelCanvas = b1.wheelCanvas;
+    bundle.rearSwingarm = b1.rearSwingarm;
+    bundle.frontForkLeg = b1.frontForkLeg;
+
+    bundle.ready = b1.ready && rider !== null;
 
     const showcase = manager.getSource(m.garage.combinedShowcase.url);
     bundle.combinedShowcaseCanvas = showcase;
@@ -181,11 +238,13 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
 
   manager.subscribe(() => {
     const prevReady = bundle.ready;
+    const prevB2 = bundle.bikes.desert_beast.ready;
     const prevShowcase = bundle.showcaseReady;
     const prevRag = bundle.ragdollReady;
     syncFromCache();
     if (
       bundle.ready !== prevReady ||
+      bundle.bikes.desert_beast.ready !== prevB2 ||
       bundle.showcaseReady !== prevShowcase ||
       bundle.ragdollReady !== prevRag
     ) {
@@ -212,4 +271,9 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
   return bundle;
 }
 
-export { BIKE_BLUEPRINT_GEOM, RIDER_BLUEPRINT_GEOM };
+export {
+  BIKE_BLUEPRINT_GEOM,
+  BIKE2_BLUEPRINT_GEOM,
+  RIDER_BLUEPRINT_GEOM,
+  RIDER2_BLUEPRINT_GEOM,
+};

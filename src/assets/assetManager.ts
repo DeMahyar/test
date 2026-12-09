@@ -34,24 +34,40 @@ export interface BakedLinkMeta extends BakedSpriteMeta {
   scaleFactor: number;
 }
 
+export type PlayableBikeId = 'cross125' | 'desert_beast';
+
+export interface BakedBikeSpriteSet {
+  bikeChassis: BakedSpriteMeta;
+  wheel: BakedSpriteMeta;
+  rearSwingarm: BakedLinkMeta;
+  frontForkLeg: BakedLinkMeta;
+  thumbnail: BakedSpriteMeta;
+}
+
+export interface BakedBikeBlueprintMeta {
+  metersPerPx: number;
+  nativeWidth: number;
+  nativeHeight: number;
+  wheelCenterPx: number;
+  wheelRadiusPx: number;
+}
+
+export interface BakedRiderBlueprintMeta {
+  nativeWidth: number;
+  nativeHeight: number;
+  hipPivotX: number;
+  hipPivotY: number;
+  relativeScale: number;
+  restPitchRad: number;
+}
+
 export interface BakedAssetManifest {
   version: number;
   generatedAt: string;
-  bikeBlueprint: {
-    metersPerPx: number;
-    nativeWidth: number;
-    nativeHeight: number;
-    wheelCenterPx: number;
-    wheelRadiusPx: number;
-  };
-  riderBlueprint: {
-    nativeWidth: number;
-    nativeHeight: number;
-    hipPivotX: number;
-    hipPivotY: number;
-    relativeScale: number;
-    restPitchRad: number;
-  };
+  bikeBlueprint: BakedBikeBlueprintMeta;
+  bike2Blueprint: BakedBikeBlueprintMeta;
+  riderBlueprint: BakedRiderBlueprintMeta;
+  rider2Blueprint: BakedRiderBlueprintMeta;
   needlePivot: NeedlePivotMetrics;
   moto: {
     bikeChassis: BakedSpriteMeta;
@@ -59,6 +75,7 @@ export interface BakedAssetManifest {
     rearSwingarm: BakedLinkMeta;
     frontForkLeg: BakedLinkMeta;
     riderSeated: BakedSpriteMeta;
+    bikes: Record<PlayableBikeId, BakedBikeSpriteSet>;
   };
   gameplayUi: {
     gasNormal: BakedSpriteMeta;
@@ -145,12 +162,14 @@ export interface AssetDescriptor {
 
 export function getGroupAssetDescriptors(group: AssetGroupId): AssetDescriptor[] {
   const m = BAKED_MANIFEST;
+  const seen = new Set<string>();
   const pushIf = (
     list: AssetDescriptor[],
     meta: BakedSpriteMeta | null | undefined,
     prepareBitmap: boolean
   ) => {
-    if (!meta) return;
+    if (!meta || seen.has(meta.url)) return;
+    seen.add(meta.url);
     list.push({
       url: meta.url,
       group,
@@ -162,10 +181,12 @@ export function getGroupAssetDescriptors(group: AssetGroupId): AssetDescriptor[]
 
   const list: AssetDescriptor[] = [];
   if (group === 'gameplayCritical') {
-    pushIf(list, m.moto.bikeChassis, true);
-    pushIf(list, m.moto.wheel, true);
-    pushIf(list, m.moto.rearSwingarm, true);
-    pushIf(list, m.moto.frontForkLeg, true);
+    for (const bikeSet of Object.values(m.moto.bikes)) {
+      pushIf(list, bikeSet.bikeChassis, true);
+      pushIf(list, bikeSet.wheel, true);
+      pushIf(list, bikeSet.rearSwingarm, true);
+      pushIf(list, bikeSet.frontForkLeg, true);
+    }
     pushIf(list, m.moto.riderSeated, true);
     for (const entry of Object.values(m.gameplayUi)) {
       pushIf(list, entry, false);
@@ -177,6 +198,11 @@ export function getGroupAssetDescriptors(group: AssetGroupId): AssetDescriptor[]
   } else if (group === 'garageCritical') {
     pushIf(list, m.garage.tehranBg, false);
     pushIf(list, m.garage.combinedShowcase, true);
+    for (const bikeSet of Object.values(m.moto.bikes)) {
+      pushIf(list, bikeSet.bikeChassis, false);
+      pushIf(list, bikeSet.wheel, false);
+      pushIf(list, bikeSet.thumbnail, false);
+    }
     const { tehranBg: _bg, combinedShowcase: _sc, ...rest } = m.garage;
     for (const entry of Object.values(rest)) {
       pushIf(list, entry, false);
@@ -371,7 +397,14 @@ export class GameAssetManager {
 
     const pending = this.inFlight.get(desc.url);
     if (pending) {
-      return pending;
+      try {
+        return await pending;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' && !signal?.aborted) {
+          return this.loadSingle(desc, signal);
+        }
+        throw err;
+      }
     }
 
     const promise = this.decoder(desc, signal)
@@ -476,6 +509,7 @@ export class GameAssetManager {
     }
 
     await Promise.all(required.map((g) => this.loadGroup(g, { concurrency: 10 })));
+    this.setPinnedGroups(required);
   }
 
   /**

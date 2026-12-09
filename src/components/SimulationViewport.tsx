@@ -22,6 +22,12 @@ import {
 import { APP_STRINGS, type DialogueEventType } from '../i18n/strings';
 import { getSharedAudioManager } from '../audio/audioManager';
 import { getSharedDialogueManager } from '../game/dialogueSystem';
+import type { PlayableBikeId } from '../assets/assetManager';
+import {
+  CRASH_INITIAL_TRAUMA,
+  LANDING_TRAUMA_SCALE,
+  stepSmoothCamera,
+} from '../physics/camera';
 
 export interface RunResultSummary {
   reason: GameOverReason;
@@ -37,6 +43,7 @@ export interface RunResultSummary {
 
 interface SimulationViewportProps {
   stageId: StageId;
+  bikeId?: PlayableBikeId;
   config: PhysicsConfig;
   bestDistanceM: number;
   paused: boolean;
@@ -58,6 +65,7 @@ function triggerJamshidReaction(event: DialogueEventType): void {
 
 export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   stageId,
+  bikeId = 'cross125',
   config,
   bestDistanceM,
   paused,
@@ -135,13 +143,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   const speedValueRef = useRef<HTMLSpanElement | null>(null);
   const outOfFuelBannerRef = useRef<HTMLDivElement | null>(null);
   const outOfFuelTimerTextRef = useRef<HTMLSpanElement | null>(null);
-  const driverDownBannerRef = useRef<HTMLDivElement | null>(null);
   const brakeBtnRef = useRef<HTMLButtonElement | null>(null);
   const gasBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const pausedRef = useRef(paused);
   const bestDistanceRef = useRef(bestDistanceM);
   const stageIdRef = useRef(stageId);
+  const bikeIdRef = useRef<PlayableBikeId>(bikeId);
   const callbacksRef = useRef({
     onPauseRequest,
     onQuickRestart,
@@ -151,6 +159,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   pausedRef.current = paused;
   bestDistanceRef.current = bestDistanceM;
   stageIdRef.current = stageId;
+  bikeIdRef.current = bikeId;
   callbacksRef.current = {
     onPauseRequest,
     onQuickRestart,
@@ -197,7 +206,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   useEffect(() => {
     dirtyWhilePausedRef.current = true;
     resumeLoopRef.current?.();
-  }, [paused, config, stageId, resetSignal]);
+  }, [paused, config, stageId, bikeId, resetSignal]);
 
   useEffect(() => {
     lastSoundMutedRef.current = soundMuted;
@@ -253,13 +262,12 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         ? `${formatPersianNumber(0)} ${APP_STRINGS.roads.meterUnit}`
         : `${formatPersianNumber(0)} ${APP_STRINGS.roads.meterUnit} · ${APP_STRINGS.hud.recordPrefix} ${formatPersianNumber(Math.floor(bestDistanceRef.current))}`;
     }
-    if (driverDownBannerRef.current) driverDownBannerRef.current.style.display = 'none';
     if (outOfFuelBannerRef.current) outOfFuelBannerRef.current.style.display = 'none';
 
     const audio = getSharedAudioManager();
     audio.playEngineStart();
     triggerJamshidReaction('start');
-  }, [stageId, resetSignal]);
+  }, [stageId, bikeId, resetSignal]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -597,9 +605,6 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         let timeScale = 1.0;
         if (world.isCrashed() && !runEndedRef.current) {
           timeScale = world.getDeathAnimState().timeScale;
-          if (driverDownBannerRef.current && driverDownBannerRef.current.style.display !== 'flex') {
-            driverDownBannerRef.current.style.display = 'flex';
-          }
         } else if (!runEndedRef.current) {
           runTimerSecRef.current += rawDt;
         }
@@ -668,7 +673,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           } else if (ev.type === 'landing') {
             const intensity = ev.intensity ?? 0.4;
             audio.playLandingThud(intensity);
-            traumaRef.current = Math.min(1, traumaRef.current + intensity * 0.65);
+            traumaRef.current = Math.min(0.72, traumaRef.current + intensity * LANDING_TRAUMA_SCALE);
             const count = Math.round(5 + intensity * 8);
             for (let k = 0; k < count; k++) {
               const vx = (Math.random() - 0.5) * 5.2;
@@ -687,7 +692,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           } else if (ev.type === 'driverDown') {
             audio.playCrashImpact();
             triggerJamshidReaction('crash');
-            traumaRef.current = 0.85;
+            traumaRef.current = Math.max(traumaRef.current, CRASH_INITIAL_TRAUMA);
           }
         }
 
@@ -766,48 +771,21 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           crashed: telNow.crashed,
         });
 
-        // Smooth responsive camera follow driven by interpolated vehicle pose
-        const cam = cameraRef.current;
-        const camCfg = layoutMetricsRef.current.camera;
-        const speedMs = telNow.speedKmh / 3.6;
-        const lookAheadX = snapNow.crashed
-          ? 0.45
-          : camCfg.lookAheadBaseM + Math.min(camCfg.lookAheadMaxExtraM, speedMs * 0.18);
-        const focusX = snapNow.crashed
-          ? snapNow.chassisPos.x * 0.30 + snapNow.torsoPos.x * 0.70
-          : snapNow.chassisPos.x;
-        const focusY = snapNow.crashed
-          ? snapNow.chassisPos.y * 0.30 + snapNow.torsoPos.y * 0.70
-          : snapNow.chassisPos.y;
-        const targetX = focusX + lookAheadX;
-        const targetY =
-          focusY +
-          camCfg.verticalOffsetM +
-          (snapNow.crashed ? 0.15 : Math.min(1.15, telNow.airTimeSec * 0.52));
-
-        const speedZoomOut = snapNow.crashed
-          ? Math.min(camCfg.maxSpeedZoomOut * 0.45, 4.0)
-          : Math.min(camCfg.maxSpeedZoomOut, speedMs * 0.52 + telNow.airTimeSec * 4.6);
-        const targetZoom = Math.max(camCfg.minZoom, camCfg.baseZoom - speedZoomOut);
-
-        const lerpX = 1 - Math.exp(-7.2 * rawDt);
-        const lerpY = 1 - Math.exp(-(telNow.airTimeSec > 0.25 ? 4.4 : 5.6) * rawDt);
-        const lerpZoom = 1 - Math.exp(-3.8 * rawDt);
-        cam.x += (targetX - cam.x) * lerpX;
-        cam.y += (targetY - cam.y) * lerpY;
-        cam.zoom += (targetZoom - cam.zoom) * lerpZoom;
-        cam.anchorXFrac = camCfg.anchorXFrac;
-        cam.anchorYFrac = camCfg.anchorYFrac;
-
-        if (traumaRef.current > 0.005) {
-          const shake = traumaRef.current * traumaRef.current;
-          cam.shakeX = (Math.random() * 2 - 1) * 14 * shake;
-          cam.shakeY = (Math.random() * 2 - 1) * 14 * shake;
-          traumaRef.current = Math.max(0, traumaRef.current - rawDt * 2.4);
-        } else {
-          cam.shakeX = 0;
-          cam.shakeY = 0;
-        }
+        // Smooth responsive camera follow with gentle crash damping (zero violent jitter)
+        const camStep = stepSmoothCamera(cameraRef.current, {
+          dt: rawDt,
+          elapsedSec: now * 0.001,
+          crashed: snapNow.crashed,
+          speedKmh: telNow.speedKmh,
+          airTimeSec: telNow.airTimeSec,
+          chassisX: snapNow.chassisPos.x,
+          chassisY: snapNow.chassisPos.y,
+          torsoX: snapNow.torsoPos.x,
+          torsoY: snapNow.torsoPos.y,
+          trauma: traumaRef.current,
+          cfg: layoutMetricsRef.current.camera,
+        });
+        traumaRef.current = camStep.nextTrauma;
 
         if (!runEndedRef.current) {
           const triggerFromCrash =
@@ -815,7 +793,6 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           const triggerFromFuel = telNow.gameOverReason === 'OUT_OF_FUEL';
           if (triggerFromCrash || triggerFromFuel) {
             runEndedRef.current = true;
-            if (driverDownBannerRef.current) driverDownBannerRef.current.style.display = 'none';
             if (outOfFuelBannerRef.current) outOfFuelBannerRef.current.style.display = 'none';
             const prevBest = Math.floor(bestDistanceRef.current);
             const finalDist = Math.max(0, Math.floor(telNow.maxDistanceM));
@@ -876,7 +853,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           bestDist,
           bestGroundY,
           elapsedSec,
-          customSprites
+          customSprites,
+          bikeIdRef.current
         );
         ctx.restore();
         renderDurationMs = performance.now() - rendT0;
@@ -967,10 +945,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           }}
           className="absolute flex items-start justify-between gap-2"
         >
-          {/* TOP-LEFT: Custom Coin, Checkered Flag & Fuel Can Sprites */}
+          {/* TOP-LEFT: Custom Coin, Checkered Flag & Fuel Can Sprites (warm charcoal fade strip, zero backdrop-filter) */}
           <div
             data-testid="hud-top-left"
-            className="tehran-hud-chip rounded-2xl px-2 sm:px-3 py-1.5 flex flex-col gap-1 min-w-0"
+            className="gameplay-hud-fade rounded-2xl pl-2.5 pr-5 sm:pl-3.5 sm:pr-7 py-1.5 flex flex-col gap-1 min-w-0"
           >
             {/* Row 1: Custom Gold Coin + Checkered Flag */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -1048,7 +1026,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           {!hud.compactTopLayout && (
             <div
               data-testid="hud-top-center"
-              className="tehran-hud-chip rounded-full px-3 py-1 flex items-center gap-1.5 shrink-0"
+              className="gameplay-hud-pill rounded-full px-3 py-1 flex items-center gap-1.5 shrink-0"
             >
               {uiSprites.iconStopwatch ? (
                 <img
@@ -1100,7 +1078,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
                   className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
                 />
               ) : (
-                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
                   {APP_STRINGS.hud.soundShort}
                 </span>
               )}
@@ -1124,7 +1102,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
                   className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
                 />
               ) : (
-                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
                   {APP_STRINGS.hud.restartShort}
                 </span>
               )}
@@ -1148,7 +1126,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
                   className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
                 />
               ) : (
-                <span className="tehran-frosted-card w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
+                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
                   {APP_STRINGS.hud.garageShort}
                 </span>
               )}
@@ -1180,30 +1158,19 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           </div>
         </div>
 
-        {/* CENTER TRANSIENT ALERTS (Persian RTL) */}
-        <div className="absolute inset-x-0 top-[28%] flex flex-col items-center justify-center pointer-events-none px-4">
+        {/* CENTER TRANSIENT ALERT (Out-of-fuel warning only; zero crash text banner) */}
+        <div className="absolute inset-x-0 top-[22%] flex flex-col items-center justify-center pointer-events-none px-4">
           <div
             ref={outOfFuelBannerRef}
             dir="rtl"
             style={{ display: 'none' }}
-            className="items-center gap-2 bg-[#7F1D1D]/92 border border-[#F5ECDA]/60 rounded-xl px-4 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+            className="items-center gap-2 bg-[#1A1311]/92 border border-[#F59E0B]/70 rounded-xl px-4 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.52)]"
           >
             <span
               ref={outOfFuelTimerTextRef}
-              className="arcade-stroke-sm text-lg sm:text-2xl font-black text-[#FEF08A] tabular-nums"
+              className="text-sm sm:text-lg font-extrabold text-[#FDE68A] tabular-nums"
             >
               {APP_STRINGS.hud.outOfFuelAlert}
-            </span>
-          </div>
-
-          <div
-            ref={driverDownBannerRef}
-            dir="rtl"
-            style={{ display: 'none' }}
-            className="items-center justify-center"
-          >
-            <span className="arcade-stroke text-4xl sm:text-6xl font-black text-[#EF4444]">
-              {APP_STRINGS.hud.driverDownAlert}
             </span>
           </div>
         </div>
