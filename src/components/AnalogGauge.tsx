@@ -70,7 +70,7 @@ export const AnalogGauge: React.FC<AnalogGaugeProps> = ({ label, needleRef }) =>
           strokeWidth="3"
           paintOrder="stroke fill"
           style={{
-            fontFamily: '"Barlow Condensed", sans-serif',
+            fontFamily: '"Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif',
             fontWeight: 800,
             fontSize: '15px',
             letterSpacing: '0.06em',

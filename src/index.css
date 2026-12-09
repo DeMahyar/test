@@ -3,15 +3,24 @@
 @layer base {
   :root {
     color-scheme: dark;
+    --font-sans: 'Vazirmatn Variable', 'Vazirmatn', 'Peyda', system-ui, sans-serif;
+    --font-display: 'Peyda', 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif;
   }
 
   html,
   body,
-  button,
   input,
   select,
   textarea {
-    font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  button {
+    font-family: var(--font-display);
   }
 
   body {
@@ -21,10 +30,17 @@
     overflow: hidden;
   }
 
+  .font-sans {
+    font-family: var(--font-sans);
+  }
+
+  .font-display {
+    font-family: var(--font-display);
+  }
+
   .font-latin,
-  .font-display,
   .font-mono {
-    font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
+    font-family: var(--font-sans);
   }
 
   .font-mono {
@@ -34,7 +50,7 @@
 
 /* Arcade HUD typography & tactile controls */
 .arcade-stroke {
-  font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
+  font-family: var(--font-display);
   text-shadow:
     -2px -2px 0 #11161e,
     2px -2px 0 #11161e,
@@ -44,7 +60,7 @@
 }
 
 .arcade-stroke-sm {
-  font-family: 'Vazirmatn Variable', 'Vazirmatn', system-ui, sans-serif !important;
+  font-family: var(--font-display);
   text-shadow:
     -1.5px -1.5px 0 #11161e,
     1.5px -1.5px 0 #11161e,

@@ -142,10 +142,22 @@ export function PlayableGameView() {
     }
   }, [showSplash, splashMinElapsed, sceneReady]);
 
-  // Sync Global Mute with singleton GameAudioManager
+  // Sync Global Mute & Music Scene with singleton GameAudioManager
   useEffect(() => {
     audioManager.setMuted(saveData.soundMuted);
   }, [audioManager, saveData.soundMuted]);
+
+  useEffect(() => {
+    if (showSplash || !sceneReady || screen === 'GARAGE') {
+      audioManager.setMusicScene('menu');
+    } else if (screen === 'PLAYING') {
+      audioManager.setMusicScene('gameplay');
+    } else if (screen === 'PAUSED') {
+      audioManager.setMusicScene('paused');
+    } else {
+      audioManager.setMusicScene('gameover');
+    }
+  }, [audioManager, screen, showSplash, sceneReady]);
 
   // Mirror state machine to document.body.dataset.state for predictable accessibility & testing
   useEffect(() => {
@@ -514,7 +526,7 @@ export function PlayableGameView() {
           data-testid="scene-readiness-gate"
           className="flex-1 w-full h-full flex flex-col items-center justify-center gap-3.5 bg-[#14120F] text-[#FFF7E6] select-none px-4"
         >
-          <div className="text-2xl sm:text-3xl font-black tracking-tight">
+          <div className="font-display text-2xl sm:text-3xl font-black tracking-tight">
             {APP_STRINGS.brand.firstWord}{' '}
             <span className="text-[#F5B841]">{APP_STRINGS.brand.secondWord}</span>
           </div>

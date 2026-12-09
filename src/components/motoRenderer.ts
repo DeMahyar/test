@@ -943,7 +943,7 @@ function drawStageProp(
 
     ctx.scale(1, -1);
     ctx.fillStyle = '#1E293B';
-    ctx.font = '800 0.22px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+    ctx.font = '800 0.22px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? '', 0, -0.98);
@@ -974,7 +974,7 @@ function drawStageProp(
 
     ctx.scale(1, -1);
     ctx.fillStyle = '#FFFDF7';
-    ctx.font = '800 0.26px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+    ctx.font = '800 0.26px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? '', 0, -1.16);
@@ -1002,7 +1002,7 @@ function drawStageProp(
 
     ctx.scale(1, -1);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 0.22px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+    ctx.font = '800 0.22px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? 'بزرگراه همت تهران', 1.0, -2.14);
@@ -1081,7 +1081,7 @@ function drawStageProp(
     ctx.strokeRect(-0.56 * s, 1.58 * s, 1.12 * s, 0.34 * s);
     ctx.scale(1, -1);
     ctx.fillStyle = '#2B1F16';
-    ctx.font = '800 0.20px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+    ctx.font = '800 0.20px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? 'قهوه‌خانه', 0, -1.75 * s);
@@ -1256,7 +1256,7 @@ function drawBestFlag(ctx: CanvasRenderingContext2D, bestX: number, groundY: num
 
   ctx.scale(1, -1);
   ctx.fillStyle = '#FEF08A';
-  ctx.font = '800 0.22px "Vazirmatn", sans-serif';
+  ctx.font = '800 0.22px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText('رکورد', 0.12, -1.60);
@@ -1299,7 +1299,7 @@ function drawCollectible(
 
     ctx.scale(1, -1);
     ctx.fillStyle = '#DC2626';
-    ctx.font = '800 0.13px "Vazirmatn", sans-serif';
+    ctx.font = '800 0.13px "Vazirmatn Variable", "Vazirmatn", "Peyda", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('بنزین', 0, 0.07);
@@ -1326,7 +1326,7 @@ function drawCollectible(
 
     ctx.scale(1, -1);
     ctx.fillStyle = '#713F12';
-    ctx.font = `800 ${(r * 0.85).toFixed(2)}px "Vazirmatn", sans-serif`;
+    ctx.font = `800 ${(r * 0.85).toFixed(2)}px "Vazirmatn Variable", "Vazirmatn", "Peyda", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(getPersianCoinText(item.value), 0, 0.01);
@@ -2121,7 +2121,7 @@ export function renderMotorcycleScene(
 
       if (isFeaturePopup) {
         ctx.rotate(-0.06);
-        ctx.font = '900 18px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+        ctx.font = '900 18px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
         const textW = ctx.measureText(pop.text).width;
         const padX = 16;
         const boxW = textW + padX * 2 + 12;
@@ -2146,7 +2146,7 @@ export function renderMotorcycleScene(
         ctx.fillStyle = '#FFFDF7';
         ctx.fillText(pop.text, 5, 1);
       } else {
-        ctx.font = '900 17px "Vazirmatn Variable", "Vazirmatn", sans-serif';
+        ctx.font = '900 17px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
         ctx.lineWidth = 3.8;
         ctx.strokeStyle = 'rgba(18, 14, 10, 0.92)';
         ctx.strokeText(pop.text, 0, 0);

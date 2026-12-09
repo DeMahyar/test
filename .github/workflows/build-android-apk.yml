@@ -76,7 +76,7 @@ jobs:
       - name: Run TypeScript check & unit tests
         run: |
           npm run lint
-          npx --yes tsx --test src/physics/physics.test.ts src/physics/economy.test.ts src/physics/interpolation.test.ts src/physics/deathAnimation.test.ts src/physics/riderMotion.test.ts src/physics/motorcyclePhysics.scenarios.test.ts src/game/dialogueSystem.test.ts src/utils/persian.test.ts src/utils/responsiveLayout.test.ts
+          npx --yes tsx --test src/physics/physics.test.ts src/physics/economy.test.ts src/physics/interpolation.test.ts src/physics/deathAnimation.test.ts src/physics/riderMotion.test.ts src/physics/motorcyclePhysics.scenarios.test.ts src/physics/bikes.test.ts src/physics/camera.test.ts src/assets/assetManager.test.ts src/audio/audioManager.test.ts src/game/dialogueSystem.test.ts src/utils/persian.test.ts src/utils/responsiveLayout.test.ts
 
       - name: Build web bundle (dist/)
         run: npm run build

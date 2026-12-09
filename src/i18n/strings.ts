@@ -13,11 +13,11 @@ export type DialogueEventType =
   | 'upgrade';
 
 export interface JamshidDialogueLine {
-  /** Stable clip ID matching `public/assets/audio/voice/<id>.wav` */
+  /** Stable clip ID matching `public/assets/audio/voice/<id>.mp3` */
   id: string;
   event: DialogueEventType;
   text: string;
-  /** Direction hint used by Gemini TTS when synthesizing voice audio */
+  /** Direction hint used by ElevenLabs TTS when synthesizing voice audio */
   voiceStyle: string;
 }
 

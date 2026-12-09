@@ -1168,7 +1168,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           >
             <span
               ref={outOfFuelTimerTextRef}
-              className="text-sm sm:text-lg font-extrabold text-[#FDE68A] tabular-nums"
+              className="font-display text-sm sm:text-lg font-extrabold text-[#FDE68A] tabular-nums"
             >
               {APP_STRINGS.hud.outOfFuelAlert}
             </span>
