@@ -49,3 +49,96 @@ test('GameAudioManager toggles global mute and music scenes safely in headless N
   mgr.playCoin();
   mgr.dispose();
 });
+
+test('GameAudioManager registers Android WebView gesture hooks and recovers cold-tap SFX', async () => {
+  const listeners = new Map<string, { fn: () => void; options: unknown }>();
+  const startedSources: number[] = [];
+
+  class FakeAudioBufferSourceNode {
+    buffer: unknown = null;
+    loop = false;
+    playbackRate = { value: 1, setTargetAtTime() {} };
+    onended: (() => void) | null = null;
+    connect() {}
+    start() {
+      startedSources.push(1);
+    }
+    stop() {}
+  }
+
+  class FakeAudioContext {
+    state: AudioContextState = 'running';
+    sampleRate = 48000;
+    currentTime = 0;
+    destination = {};
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setTargetAtTime() {},
+          setValueAtTime() {},
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+        },
+        connect() {},
+      };
+    }
+    createBiquadFilter() {
+      return { type: 'lowpass', frequency: { value: 500, setTargetAtTime() {} }, Q: { value: 1 }, connect() {} };
+    }
+    createBuffer() {
+      return { getChannelData: () => new Float32Array(128) };
+    }
+    createBufferSource() {
+      return new FakeAudioBufferSourceNode();
+    }
+    async decodeAudioData() {
+      await Promise.resolve();
+      return { duration: 0.25 } as unknown as AudioBuffer;
+    }
+    async resume() {}
+    async suspend() {}
+    async close() {}
+  }
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevFetch = globalThis.fetch;
+
+  (globalThis as { window: unknown }).window = {
+    AudioContext: FakeAudioContext,
+    addEventListener(event: string, fn: () => void, options: unknown) {
+      listeners.set(event, { fn, options });
+    },
+  };
+  globalThis.fetch = (async () => ({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(16),
+  })) as unknown as typeof fetch;
+
+  try {
+    const mgr = new GameAudioManager();
+    for (const evt of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+      const reg = listeners.get(evt);
+      assert.ok(reg, `expected gesture hook for ${evt}`);
+      assert.deepEqual(reg.options, { passive: true, capture: true });
+    }
+
+    mgr.playUiClick();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.ok(startedSources.length >= 1, 'expected cold-tap ui_click to play once decoded');
+
+    const countBeforeMute = startedSources.length;
+    mgr.setMuted(true);
+    mgr.playUiClick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(startedSources.length, countBeforeMute, 'muted manager must not play SFX');
+    mgr.dispose();
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+    globalThis.fetch = prevFetch;
+  }
+});

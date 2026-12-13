@@ -106,6 +106,7 @@ export class GameAudioManager {
   private rawFetchInFlight = new Map<string, Promise<ArrayBuffer | null>>();
 
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
+  private sfxDecodeInFlight = new Map<SfxKey, Promise<AudioBuffer | null>>();
   private voiceBuffers = new Map<string, AudioBuffer>();
   private voiceDecodeInFlight = new Map<string, Promise<AudioBuffer | null>>();
   private activeVoiceSource: AudioBufferSourceNode | null = null;
@@ -133,8 +134,10 @@ export class GameAudioManager {
     const onGesture = () => {
       this.unlock();
     };
-    window.addEventListener('pointerdown', onGesture, { passive: true });
-    window.addEventListener('keydown', onGesture, { passive: true });
+    const gestureEvents = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
+    for (const evt of gestureEvents) {
+      window.addEventListener(evt, onGesture, { passive: true, capture: true });
+    }
 
     const onVisibility = () => {
       if (typeof document !== 'undefined' && document.hidden) {
@@ -454,14 +457,22 @@ export class GameAudioManager {
     if (this.decodePassStarted || !this.ctx) return;
     this.decodePassStarted = true;
 
-    void this.decodeMusicTrack('main_theme');
-    void this.decodeMusicTrack('gameplay_bg');
-    void this.loadEngineLoop();
+    // Decode the active scene track, interactive UI/start SFX, and engine loop first
+    // so first-tap audio on mobile WebView is ready before background tracks/voices compete.
+    const primaryTrack: MusicTrackKey =
+      this.getTargetTrackForScene(this.desiredMusicScene) ?? 'main_theme';
+    const secondaryTrack: MusicTrackKey =
+      primaryTrack === 'main_theme' ? 'gameplay_bg' : 'main_theme';
 
-    for (const [key, url] of Object.entries(SFX_URLS) as [SfxKey, string][]) {
-      void this.decodeFromUrl(url).then((buf) => {
-        if (buf) this.sfxBuffers.set(key, buf);
-      });
+    void this.decodeMusicTrack(primaryTrack);
+    for (const key of ['ui_click', 'menu_transition', 'engine_start', 'countdown'] as const) {
+      void this.decodeSfx(key);
+    }
+    void this.loadEngineLoop();
+    void this.decodeMusicTrack(secondaryTrack);
+
+    for (const key of Object.keys(SFX_URLS) as SfxKey[]) {
+      void this.decodeSfx(key);
     }
 
     for (const line of ALL_JAMSHID_DIALOGUE_LINES) {
@@ -481,48 +492,53 @@ export class GameAudioManager {
     }
   }
 
-  private decodeMusicTrack(track: MusicTrackKey): Promise<AudioBuffer | null> {
-    const existing = this.musicBuffers.get(track);
+  private decodeCached<K extends string>(
+    cache: Map<K, AudioBuffer>,
+    inFlight: Map<K, Promise<AudioBuffer | null>>,
+    key: K,
+    url: string
+  ): Promise<AudioBuffer | null> {
+    const existing = cache.get(key);
     if (existing) return Promise.resolve(existing);
 
-    const inflight = this.musicDecodeInFlight.get(track);
-    if (inflight) return inflight;
+    const pending = inFlight.get(key);
+    if (pending) return pending;
 
-    const p = this.decodeFromUrl(MUSIC_URLS[track])
+    const p = this.decodeFromUrl(url)
       .then((buf) => {
         if (buf) {
-          this.musicBuffers.set(track, buf);
+          cache.set(key, buf);
         }
         return buf;
       })
       .finally(() => {
-        this.musicDecodeInFlight.delete(track);
+        inFlight.delete(key);
       });
 
-    this.musicDecodeInFlight.set(track, p);
+    inFlight.set(key, p);
     return p;
   }
 
+  private decodeMusicTrack(track: MusicTrackKey): Promise<AudioBuffer | null> {
+    return this.decodeCached(
+      this.musicBuffers,
+      this.musicDecodeInFlight,
+      track,
+      MUSIC_URLS[track]
+    );
+  }
+
+  private decodeSfx(key: SfxKey): Promise<AudioBuffer | null> {
+    return this.decodeCached(this.sfxBuffers, this.sfxDecodeInFlight, key, SFX_URLS[key]);
+  }
+
   private decodeVoiceClip(clipId: string): Promise<AudioBuffer | null> {
-    const existing = this.voiceBuffers.get(clipId);
-    if (existing) return Promise.resolve(existing);
-
-    const inflight = this.voiceDecodeInFlight.get(clipId);
-    if (inflight) return inflight;
-
-    const p = this.decodeFromUrl(`/assets/audio/voice/${clipId}.mp3`)
-      .then((buf) => {
-        if (buf) {
-          this.voiceBuffers.set(clipId, buf);
-        }
-        return buf;
-      })
-      .finally(() => {
-        this.voiceDecodeInFlight.delete(clipId);
-      });
-
-    this.voiceDecodeInFlight.set(clipId, p);
-    return p;
+    return this.decodeCached(
+      this.voiceBuffers,
+      this.voiceDecodeInFlight,
+      clipId,
+      `/assets/audio/voice/${clipId}.mp3`
+    );
   }
 
   private async loadEngineLoop(): Promise<void> {
@@ -632,8 +648,23 @@ export class GameAudioManager {
     if (this.activeSfxCount >= this.maxConcurrentSfx) return;
 
     const buf = this.sfxBuffers.get(key);
-    if (!buf) return;
+    if (buf) {
+      this.startSfxBuffer(buf, volume, playbackRate);
+      return;
+    }
 
+    // First-tap fallback: finish decoding from RAM without dropping initial UI/start SFX
+    const triggeredAt = performance.now();
+    void this.decodeSfx(key).then((decoded) => {
+      if (!decoded || this.muted || !this.ctx || !this.sfxGain) return;
+      if (performance.now() - triggeredAt > 450) return;
+      if (this.activeSfxCount >= this.maxConcurrentSfx) return;
+      this.startSfxBuffer(decoded, volume, playbackRate);
+    });
+  }
+
+  private startSfxBuffer(buf: AudioBuffer, volume: number, playbackRate: number): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = playbackRate;
@@ -746,12 +777,12 @@ export class GameAudioManager {
       return;
     }
 
-    // First-frame fallback while decodeAudioData finishes from RAM (strict 350ms staleness cap)
+    // First-frame fallback while decodeAudioData finishes from RAM (750ms cold-decode window)
     const triggeredAt = performance.now();
     void this.decodeVoiceClip(line.id).then((buf) => {
       if (!buf || this.muted) return;
       if (this.voicePlaybackToken !== token) return;
-      if (performance.now() - triggeredAt > 350) return;
+      if (performance.now() - triggeredAt > 750) return;
       this.startVoiceBuffer(buf);
     });
   }
