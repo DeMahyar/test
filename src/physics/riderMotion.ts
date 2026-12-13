@@ -1,8 +1,9 @@
 /**
  * Pure, deterministic rider lean, detached crash tumble/slide + slope-alignment physics,
- * and world-space ground grass placement helpers.
+ * and world-space ground grass/road-marking placement helpers.
  * Zero DOM dependencies so every physical invariant is directly unit-testable.
  */
+import type { Vec2Point } from './types';
 
 export interface RiderLeanInput {
   throttle: number; // 0..1
@@ -252,4 +253,78 @@ export function getVisibleWorldGrassTufts(
     });
   }
   return tufts;
+}
+
+export interface RoadPathSink {
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+}
+
+export const ROAD_DASH_LENGTH_M = 0.75;
+export const ROAD_DASH_GAP_M = 0.72;
+export const ROAD_DASH_PERIOD_M = ROAD_DASH_LENGTH_M + ROAD_DASH_GAP_M;
+
+function sampleYAtCursor(
+  terrain: readonly Vec2Point[],
+  cursor: number,
+  endIdx: number,
+  x: number
+): number {
+  const p0 = terrain[cursor];
+  if (cursor >= endIdx) return p0.y;
+  const p1 = terrain[cursor + 1];
+  const dx = p1.x - p0.x;
+  const t = dx > 1e-5 ? (x - p0.x) / dx : 0;
+  return p0.y + (p1.y - p0.y) * Math.max(0, Math.min(1, t));
+}
+
+/**
+ * Emits strictly world-space anchored road centerline dash segments along terrain[startIdx..endIdx]
+ * into `sink` without heap allocations. Dash coordinates depend only on integer world indices
+ * (never terrain slice startIdx), so road paint stays nailed in place as the motorcycle moves.
+ */
+export function traceWorldSpaceRoadDashes(
+  sink: RoadPathSink,
+  terrain: readonly Vec2Point[],
+  startIdx: number,
+  endIdx: number,
+  yOffset = -0.015,
+  dashLengthM = ROAD_DASH_LENGTH_M,
+  periodM = ROAD_DASH_PERIOD_M
+): void {
+  if (terrain.length < 2) return;
+  const safeStart = Math.max(0, startIdx);
+  const safeEnd = Math.min(terrain.length - 1, endIdx);
+  if (safeEnd <= safeStart) return;
+
+  const minX = terrain[safeStart].x;
+  const maxX = terrain[safeEnd].x;
+  if (maxX <= minX) return;
+
+  const kStart = Math.floor(minX / periodM);
+  const kEnd = Math.floor(maxX / periodM);
+  let tCursor = safeStart;
+
+  for (let k = kStart; k <= kEnd; k++) {
+    const xStart = k * periodM;
+    const xEnd = xStart + dashLengthM;
+    if (xEnd <= minX || xStart >= maxX) continue;
+
+    const sx0 = xStart < minX ? minX : xStart;
+    const sx1 = xEnd > maxX ? maxX : xEnd;
+    if (sx1 <= sx0 + 1e-4) continue;
+
+    while (tCursor + 1 <= safeEnd && terrain[tCursor + 1].x <= sx0) {
+      tCursor++;
+    }
+    const sy0 = sampleYAtCursor(terrain, tCursor, safeEnd, sx0) + yOffset;
+    sink.moveTo(sx0, sy0);
+
+    while (tCursor + 1 <= safeEnd && terrain[tCursor + 1].x < sx1) {
+      tCursor++;
+      sink.lineTo(terrain[tCursor].x, terrain[tCursor].y + yOffset);
+    }
+    const sy1 = sampleYAtCursor(terrain, tCursor, safeEnd, sx1) + yOffset;
+    sink.lineTo(sx1, sy1);
+  }
 }

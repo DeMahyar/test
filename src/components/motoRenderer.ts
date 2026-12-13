@@ -21,6 +21,7 @@ import {
   type RiderBlueprintGeometry,
 } from '../assets/customSpriteProcessor';
 import { BIKE_CATALOG } from '../physics/bikes';
+import { traceWorldSpaceRoadDashes } from '../physics/riderMotion';
 
 export interface CameraState {
   x: number;
@@ -1848,15 +1849,12 @@ export function renderMotorcycleScene(
       ctx.lineWidth = 0.065;
       ctx.stroke();
 
-      // Dashed white asphalt lane markings on Chalous Road & Tehran Highway
+      // World-space anchored dashed white asphalt lane markings on Chalous Road & Tehran Highway
       if (snap.stageId === 'countryside' || snap.stageId === 'tehran') {
         ctx.save();
+        ctx.lineCap = 'butt';
         ctx.beginPath();
-        ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.015);
-        for (let i = startIdx + 1; i <= endIdx; i++) {
-          ctx.lineTo(terrain[i].x, terrain[i].y - 0.015);
-        }
-        ctx.setLineDash([0.75, 0.72]);
+        traceWorldSpaceRoadDashes(ctx, terrain, startIdx, endIdx, -0.015);
         ctx.strokeStyle =
           snap.stageId === 'tehran' ? 'rgba(255, 250, 232, 0.85)' : 'rgba(241, 245, 249, 0.72)';
         ctx.lineWidth = 0.042;

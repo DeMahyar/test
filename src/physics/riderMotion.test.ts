@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   createDetachedRiderBody,
   getVisibleWorldGrassTufts,
+  ROAD_DASH_PERIOD_M,
   SPRAWLED_RIDER_HALF_HEIGHT_M,
   stepDetachedRiderBody,
   stepRiderVisualLeanRad,
+  traceWorldSpaceRoadDashes,
 } from './riderMotion';
 
 test('stepRiderVisualLeanRad leans backward (-5° to -10°) on ground acceleration and forward on braking', () => {
@@ -98,4 +100,60 @@ test('world-space grass tufts remain strictly stationary as camera scrolls acros
     }
   }
   assert.ok(sharedCount >= 5, `Expected overlapping world-space tufts (got ${sharedCount})`);
+});
+
+test('world-space road white dashes remain strictly stationary across terrain slices as camera moves', () => {
+  const terrain = Array.from({ length: 60 }, (_, idx) => {
+    const x = idx * 0.85;
+    return { x, y: Math.sin(x * 0.4) * 1.4 };
+  });
+
+  const captureDashes = (startIdx: number, endIdx: number) => {
+    const segments: Array<Array<{ x: number; y: number }>> = [];
+    traceWorldSpaceRoadDashes(
+      {
+        moveTo(x, y) {
+          segments.push([{ x, y }]);
+        },
+        lineTo(x, y) {
+          segments[segments.length - 1].push({ x, y });
+        },
+      },
+      terrain,
+      startIdx,
+      endIdx
+    );
+    return segments;
+  };
+
+  // Shift startIdx by non-dash-period increments (just like scrolling camera stepping terrain indices)
+  const sliceA = captureDashes(2, 34);
+  const sliceB = captureDashes(5, 37);
+  const sliceC = captureDashes(7, 40);
+
+  const overlapLeft = terrain[7].x + ROAD_DASH_PERIOD_M;
+  const overlapRight = terrain[34].x - ROAD_DASH_PERIOD_M;
+
+  const keyForSeg = (seg: Array<{ x: number; y: number }>) => Math.round(seg[0].x / ROAD_DASH_PERIOD_M);
+  const insideOverlap = (seg: Array<{ x: number; y: number }>) =>
+    seg[0].x >= overlapLeft && seg[seg.length - 1].x <= overlapRight;
+
+  const mapA = new Map(sliceA.filter(insideOverlap).map((s) => [keyForSeg(s), s]));
+  assert.ok(mapA.size >= 8, `Expected >= 8 overlapping dashes in test window (got ${mapA.size})`);
+
+  for (const slice of [sliceB, sliceC]) {
+    let matched = 0;
+    for (const seg of slice.filter(insideOverlap)) {
+      const k = keyForSeg(seg);
+      const ref = mapA.get(k);
+      assert.ok(ref, `Dash #${k} missing in shifted slice`);
+      assert.deepEqual(
+        seg,
+        ref,
+        `Road white dash #${k} must keep identical world coordinates across camera scroll`
+      );
+      matched++;
+    }
+    assert.equal(matched, mapA.size);
+  }
 });
