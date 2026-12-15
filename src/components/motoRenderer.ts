@@ -21,7 +21,7 @@ import {
   type RiderBlueprintGeometry,
 } from '../assets/customSpriteProcessor';
 import { BIKE_CATALOG } from '../physics/bikes';
-import { traceWorldSpaceRoadDashes } from '../physics/riderMotion';
+import { ROAD_DASH_PERIOD_M, traceWorldSpaceRoadDashes } from '../physics/riderMotion';
 
 export interface CameraState {
   x: number;
@@ -339,21 +339,31 @@ function getStageSoilPattern(
   octx.fillStyle = stage.soilColor;
   octx.fillRect(0, 0, tilePx, tilePx);
 
-  // Subtle horizontal sedimentary / rocky strata lines
+  // Subtle horizontal sedimentary / rocky strata lines + surface aggregate grains
   if (stageId === 'desert') {
-    octx.fillStyle = 'rgba(235, 178, 92, 0.18)';
-    octx.fillRect(0, 42, tilePx, 24);
-    octx.fillRect(0, 152, tilePx, 30);
+    octx.fillStyle = 'rgba(235, 178, 92, 0.22)';
+    octx.fillRect(0, 38, tilePx, 26);
+    octx.fillRect(0, 148, tilePx, 32);
+    octx.fillStyle = 'rgba(110, 62, 22, 0.16)';
+    octx.fillRect(0, 96, tilePx, 14);
   } else if (stageId === 'countryside') {
-    octx.fillStyle = 'rgba(130, 122, 114, 0.24)';
+    octx.fillStyle = 'rgba(130, 122, 114, 0.26)';
     octx.fillRect(0, 28, tilePx, 32);
-    octx.fillRect(0, 134, tilePx, 26);
+    octx.fillRect(0, 134, tilePx, 28);
+    octx.fillStyle = 'rgba(72, 56, 42, 0.22)';
+    octx.fillRect(0, 88, tilePx, 16);
   } else if (stageId === 'tehran') {
-    // Subsurface concrete utility bands & pipe silhouette
-    octx.fillStyle = 'rgba(28, 26, 28, 0.25)';
+    // Subsurface concrete utility bands, aggregate bed & pipe silhouette
+    octx.fillStyle = 'rgba(28, 26, 28, 0.28)';
     octx.fillRect(0, 74, tilePx, 22);
-    octx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+    octx.fillStyle = 'rgba(148, 163, 184, 0.26)';
     octx.fillRect(0, 178, tilePx, 14);
+    octx.fillStyle = 'rgba(84, 92, 102, 0.20)';
+    octx.fillRect(0, 22, tilePx, 18);
+  } else if (stageId === 'forest') {
+    octx.fillStyle = 'rgba(48, 36, 24, 0.26)';
+    octx.fillRect(0, 44, tilePx, 24);
+    octx.fillRect(0, 162, tilePx, 28);
   }
 
   // Seamless organic earth rocks / pebbles across tile boundaries
@@ -460,6 +470,25 @@ function sampleTerrainArrayYAndSlope(
 }
 
 const SCRATCH_SAMPLE = { y: 0, slope: 0 };
+
+function strokeTerrainRibbon(
+  ctx: CanvasRenderingContext2D,
+  terrain: Vec2Point[],
+  startIdx: number,
+  endIdx: number,
+  yOffset: number,
+  strokeStyle: string,
+  lineWidth: number
+): void {
+  ctx.beginPath();
+  ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y + yOffset);
+  for (let i = startIdx + 1; i <= endIdx; i++) {
+    ctx.lineTo(terrain[i].x, terrain[i].y + yOffset);
+  }
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+}
 
 function drawCoilSpring(
   ctx: CanvasRenderingContext2D,
@@ -1742,9 +1771,9 @@ export function renderMotorcycleScene(
 ): void {
   const stage = STAGES[snap.stageId] ?? STAGES.countryside;
 
-  // Enforce high-quality subpixel sprite filtering every frame (prevents pixelation/shimmering)
+  // Crisp bilinear bitmap filtering with lower Android GPU stall than 'high' bicubic resampling
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = 'medium';
 
   const anchorScreenX = width * (camera.anchorXFrac ?? 0.34) + camera.shakeX;
   const anchorScreenY = height * (camera.anchorYFrac ?? 0.56) + camera.shakeY;
@@ -1799,67 +1828,140 @@ export function renderMotorcycleScene(
       ctx.fillStyle = soilPat.pattern ?? stage.soilColor;
       ctx.fill();
 
-      // Subtle subsurface shadow band & ambient occlusion directly beneath top crust (no ctx.clip needed!)
+      // Subtle subsurface shadow band, embankment ballast & top roadbed layering
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
-      ctx.beginPath();
-      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.55);
-      for (let i = startIdx + 1; i <= endIdx; i++) {
-        ctx.lineTo(terrain[i].x, terrain[i].y - 0.55);
-      }
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.11)';
-      ctx.lineWidth = 0.50;
-      ctx.stroke();
+      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.55, 'rgba(0, 0, 0, 0.12)', 0.50);
+      strokeTerrainRibbon(
+        ctx,
+        terrain,
+        startIdx,
+        endIdx,
+        -0.29,
+        snap.stageId === 'tehran'
+          ? 'rgba(118, 126, 138, 0.32)'
+          : snap.stageId === 'desert'
+            ? 'rgba(184, 116, 52, 0.30)'
+            : snap.stageId === 'forest'
+              ? 'rgba(72, 52, 32, 0.36)'
+              : 'rgba(148, 134, 114, 0.28)',
+        0.22
+      );
+      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.20, 'rgba(0, 0, 0, 0.25)', 0.22);
 
-      ctx.beginPath();
-      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.22);
-      for (let i = startIdx + 1; i <= endIdx; i++) {
-        ctx.lineTo(terrain[i].x, terrain[i].y - 0.22);
-      }
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
-      ctx.lineWidth = 0.24;
-      ctx.stroke();
+      // Thick stage-distinct road/ground surface crust
+      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.06, stage.surfaceOutline, 0.36);
+      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.02, stage.surfaceColor, 0.26);
 
-      // Thick stage-distinct road/ground surface crust (asphalt + dashed lines for Chalous/Tehran, rippled sand for Lut, grassy woodland trail for Northern Forests)
-      ctx.beginPath();
-      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.06);
-      for (let i = startIdx + 1; i <= endIdx; i++) {
-        ctx.lineTo(terrain[i].x, terrain[i].y - 0.06);
-      }
-      ctx.strokeStyle = stage.surfaceOutline;
-      ctx.lineWidth = 0.34;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y - 0.02);
-      for (let i = startIdx + 1; i <= endIdx; i++) {
-        ctx.lineTo(terrain[i].x, terrain[i].y - 0.02);
-      }
-      ctx.strokeStyle = stage.surfaceColor;
-      ctx.lineWidth = 0.24;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(terrain[startIdx].x, terrain[startIdx].y + 0.04);
-      for (let i = startIdx + 1; i <= endIdx; i++) {
-        ctx.lineTo(terrain[i].x, terrain[i].y + 0.04);
-      }
-      ctx.strokeStyle = stage.surfaceHighlight;
-      ctx.lineWidth = 0.065;
-      ctx.stroke();
-
-      // World-space anchored dashed white asphalt lane markings on Chalous Road & Tehran Highway
       if (snap.stageId === 'countryside' || snap.stageId === 'tehran') {
+        // Worn central tire-track band & upper road shoulder lip
+        strokeTerrainRibbon(
+          ctx,
+          terrain,
+          startIdx,
+          endIdx,
+          -0.045,
+          snap.stageId === 'tehran' ? 'rgba(22, 25, 32, 0.34)' : 'rgba(34, 38, 44, 0.28)',
+          0.11
+        );
+        strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, 0.052, stage.surfaceHighlight, 0.066);
+        // Crisp warm fog-line / highway edge stripe
+        strokeTerrainRibbon(
+          ctx,
+          terrain,
+          startIdx,
+          endIdx,
+          0.022,
+          snap.stageId === 'tehran' ? 'rgba(250, 204, 21, 0.78)' : 'rgba(245, 200, 108, 0.56)',
+          0.025
+        );
+
+        // World-space anchored dashed white asphalt lane markings (invariant when camera moves)
         ctx.save();
         ctx.lineCap = 'butt';
         ctx.beginPath();
         traceWorldSpaceRoadDashes(ctx, terrain, startIdx, endIdx, -0.015);
         ctx.strokeStyle =
-          snap.stageId === 'tehran' ? 'rgba(255, 250, 232, 0.85)' : 'rgba(241, 245, 249, 0.72)';
-        ctx.lineWidth = 0.042;
+          snap.stageId === 'tehran' ? 'rgba(255, 252, 240, 0.90)' : 'rgba(248, 250, 252, 0.84)';
+        ctx.lineWidth = snap.stageId === 'tehran' ? 0.048 : 0.044;
+        ctx.stroke();
+
+        // Batched world-space cat's-eye road reflectors & asphalt expansion seams
+        const studPeriodM = ROAD_DASH_PERIOD_M * 4;
+        const studStart = Math.floor(viewLeft / studPeriodM) - 1;
+        const studEnd = Math.ceil(viewRight / studPeriodM) + 1;
+        ctx.fillStyle = snap.stageId === 'tehran' ? '#FCD34D' : '#FDE68A';
+        ctx.beginPath();
+        for (let sIdx = studStart; sIdx <= studEnd; sIdx++) {
+          const sx = sIdx * studPeriodM - 0.36;
+          if (sx < viewLeft - 0.5 || sx > viewRight + 0.5) continue;
+          sampleTerrainArrayYAndSlope(terrain, sx, SCRATCH_SAMPLE);
+          const sy = SCRATCH_SAMPLE.y - 0.015;
+          ctx.moveTo(sx + 0.036, sy);
+          ctx.arc(sx, sy, 0.036, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        const seamStepM = 3.2;
+        const seamStart = Math.floor(viewLeft / seamStepM) - 1;
+        const seamEnd = Math.ceil(viewRight / seamStepM) + 1;
+        ctx.strokeStyle = 'rgba(20, 24, 28, 0.42)';
+        ctx.lineWidth = 0.024;
+        ctx.beginPath();
+        for (let cm = seamStart; cm <= seamEnd; cm++) {
+          const cx = cm * seamStepM + (snap.stageId === 'tehran' ? 0 : 0.45);
+          if (cx < viewLeft - 0.5 || cx > viewRight + 0.5) continue;
+          sampleTerrainArrayYAndSlope(terrain, cx, SCRATCH_SAMPLE);
+          const sy = SCRATCH_SAMPLE.y;
+          ctx.moveTo(cx, sy + 0.068);
+          ctx.lineTo(cx - Math.sin(SCRATCH_SAMPLE.slope) * 0.14, sy - 0.09);
+        }
         ctx.stroke();
         ctx.restore();
+      } else {
+        // Desert sand ripples / Forest mossy trail wear & top rim
+        if (snap.stageId === 'desert') {
+          strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.09, 'rgba(138, 72, 24, 0.32)', 0.11);
+        } else if (snap.stageId === 'forest') {
+          strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.035, 'rgba(116, 82, 48, 0.42)', 0.11);
+        }
+        strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, 0.048, stage.surfaceHighlight, 0.068);
+
+        // World-space anchored sand wind-ripples (Lut) or draping woodland moss scallops (Forest)
+        const featStepM = snap.stageId === 'desert' ? 1.85 : 1.55;
+        const fStart = Math.floor(viewLeft / featStepM) - 1;
+        const fEnd = Math.ceil(viewRight / featStepM) + 1;
+        if (snap.stageId === 'desert') {
+          ctx.strokeStyle = 'rgba(255, 241, 200, 0.42)';
+          ctx.lineWidth = 0.022;
+          ctx.beginPath();
+          for (let fi = fStart; fi <= fEnd; fi++) {
+            const fx = fi * featStepM;
+            if (fx < viewLeft - 0.5 || fx > viewRight + 0.5) continue;
+            sampleTerrainArrayYAndSlope(terrain, fx, SCRATCH_SAMPLE);
+            const fy = SCRATCH_SAMPLE.y + 0.005;
+            const cs = Math.cos(SCRATCH_SAMPLE.slope);
+            const sn = Math.sin(SCRATCH_SAMPLE.slope);
+            ctx.moveTo(fx - 0.28 * cs, fy - 0.28 * sn);
+            ctx.lineTo(fx + 0.28 * cs, fy + 0.28 * sn);
+          }
+          ctx.stroke();
+        } else if (snap.stageId === 'forest') {
+          ctx.fillStyle = '#4A8B34';
+          ctx.beginPath();
+          for (let fi = fStart; fi <= fEnd; fi++) {
+            const h = Math.sin(fi * 91.7 + 14.3) * 43758.5;
+            const frac = h - Math.floor(h);
+            const fx = fi * featStepM + (frac - 0.5) * 0.4;
+            if (fx < viewLeft - 0.5 || fx > viewRight + 0.5) continue;
+            sampleTerrainArrayYAndSlope(terrain, fx, SCRATCH_SAMPLE);
+            const rad = 0.08 + frac * 0.07;
+            ctx.moveTo(fx + rad, SCRATCH_SAMPLE.y - 0.04);
+            ctx.arc(fx, SCRATCH_SAMPLE.y - 0.04, rad, Math.PI, Math.PI * 2);
+          }
+          ctx.fill();
+        }
       }
 
       // Strictly World-Space Anchored Grass Tufts / Roadside Pebbles batched into ONE path
@@ -1934,6 +2036,24 @@ export function renderMotorcycleScene(
         }
         ctx.fill();
         ctx.stroke();
+
+        // Subtle batched roadside wildflowers on Chalous & Forest grass tufts
+        if (isGrassy) {
+          ctx.fillStyle = snap.stageId === 'countryside' ? '#FBBF24' : '#F87171';
+          ctx.beginPath();
+          for (let k = kStart; k <= kEnd; k++) {
+            if (Math.abs(k) % 3 !== 1) continue;
+            const h1 = Math.sin(k * 127.1 + 311.7) * 43758.5453123;
+            const f1 = h1 - Math.floor(h1);
+            const worldX = k * spacingM + (f1 - 0.5) * spacingM * 0.55;
+            if (worldX < viewLeft - 0.5 || worldX > viewRight + 0.5) continue;
+            sampleTerrainArrayYAndSlope(terrain, worldX, SCRATCH_SAMPLE);
+            const fy = SCRATCH_SAMPLE.y + 0.21;
+            ctx.moveTo(worldX + 0.032, fy);
+            ctx.arc(worldX, fy, 0.032, 0, Math.PI * 2);
+          }
+          ctx.fill();
+        }
       }
     }
   }

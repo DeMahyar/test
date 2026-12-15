@@ -33,6 +33,18 @@ export default defineConfig(() => {
         },
       },
     ],
+    css: {
+      transformer: 'lightningcss' as const,
+      lightningcss: {
+        targets: {
+          chrome: 80 << 16,
+          android: 80 << 16,
+        },
+      },
+    },
+    build: {
+      cssTarget: 'chrome80',
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

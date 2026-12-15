@@ -272,7 +272,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const world = new MotorcycleWorld(config, stageIdRef.current);
@@ -498,7 +498,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 
       if (fuelBarFillRef.current) {
         const pct = Math.max(0, Math.min(100, tel.fuelPct));
-        const widthStr = `${Math.round(pct * 2) / 2}%`;
+        const widthStr = `${Math.round(pct)}%`;
         const colorStr = pct > 50 ? '#34D399' : pct > 25 ? '#F5B841' : '#EF4444';
         if (widthStr !== lastHud.fuelWidth) {
           lastHud.fuelWidth = widthStr;
@@ -813,10 +813,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         paintHudRefs(telNow, now);
       }
 
-      // High-resolution DPR support (up to 2.0) for crisp anti-pixelated graphics on modern displays
+      // Balanced crisp DPR cap (1.5x) cuts Android fill-rate load ~44% for steadier 60 FPS
       const viewW = viewportSizeRef.current.width;
       const viewH = viewportSizeRef.current.height;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const targetW = Math.max(1, Math.round(viewW * dpr));
       const targetH = Math.max(1, Math.round(viewH * dpr));
       const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;

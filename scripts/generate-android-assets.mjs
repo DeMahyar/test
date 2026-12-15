@@ -5,54 +5,38 @@ import sharp from 'sharp';
 const rootDir = process.cwd();
 const androidResDir = path.join(rootDir, 'android/app/src/main/res');
 const myketAssetsDir = path.join(rootDir, 'myket-assets');
-const showcasePath = path.join(rootDir, 'public/assets/baked/garage/combined_showcase.webp');
+const logoSourcePath = path.join(rootDir, 'src/assets/images/jamshid_logo.jpg');
+const webFaviconPath = path.join(rootDir, 'public/favicon.png');
 
-if (!fs.existsSync(showcasePath)) {
-  console.error('Missing showcase asset:', showcasePath);
+if (!fs.existsSync(logoSourcePath)) {
+  console.error('Missing logo asset:', logoSourcePath);
   process.exit(1);
 }
 
 const ADAPTIVE_MASTER = 1024;
 const LEGACY_MASTER = 1024;
+const CREAM_BG_HEX = '#F7F3E7';
 
-// Warm nostalgic Tehran dusk + Alborz mountain skyline + road arc SVG (no text, Myket-compliant)
+// Warm cream backdrop matching the outer field of the Jamshid Motori badge logo
 const backgroundSvg = `
 <svg width="${ADAPTIVE_MASTER}" height="${ADAPTIVE_MASTER}" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1E140E"/>
-      <stop offset="48%" stop-color="#6E3516"/>
-      <stop offset="82%" stop-color="#D97E26"/>
-      <stop offset="100%" stop-color="#F5B841"/>
-    </linearGradient>
-    <radialGradient id="sunGlow" cx="50%" cy="46%" r="48%">
-      <stop offset="0%" stop-color="#FFE082" stop-opacity="0.95"/>
-      <stop offset="35%" stop-color="#F5B841" stop-opacity="0.55"/>
-      <stop offset="75%" stop-color="#C85D1A" stop-opacity="0.15"/>
-      <stop offset="100%" stop-color="#1E140E" stop-opacity="0"/>
+    <radialGradient id="creamBg" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#FCF9F2"/>
+      <stop offset="68%" stop-color="${CREAM_BG_HEX}"/>
+      <stop offset="100%" stop-color="#EFE7D6"/>
     </radialGradient>
-    <linearGradient id="roadGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#352B24"/>
-      <stop offset="100%" stop-color="#17120E"/>
-    </linearGradient>
   </defs>
-  <rect width="1024" height="1024" fill="url(#skyGrad)"/>
-  <rect width="1024" height="1024" fill="url(#sunGlow)"/>
-  <!-- Sun disc -->
-  <circle cx="512" cy="450" r="245" fill="#FDE08D" opacity="0.24"/>
-  <circle cx="512" cy="450" r="185" fill="#FFE79E" opacity="0.32"/>
-  <!-- Far Alborz peaks -->
-  <path d="M0 640 L150 470 L280 560 L430 410 L585 545 L745 430 L900 545 L1024 460 L1024 1024 L0 1024 Z" fill="#3B2316" opacity="0.72"/>
-  <!-- Mid hills -->
-  <path d="M0 700 Q240 600 490 675 T1024 645 L1024 1024 L0 1024 Z" fill="#271911"/>
-  <!-- Foreground road curve -->
-  <path d="M0 765 Q480 685 1024 760 L1024 1024 L0 1024 Z" fill="url(#roadGrad)"/>
-  <path d="M0 768 Q480 688 1024 763" stroke="#E8A938" stroke-width="10" fill="none" opacity="0.7"/>
+  <rect width="1024" height="1024" fill="url(#creamBg)"/>
 </svg>
 `;
 
-async function getCleanedShowcaseBuffer() {
-  const { data, info } = await sharp(showcasePath)
+/**
+ * Extracts the emblem from the cream outer frame via border-seeded flood fill so
+ * interior whites (clouds, sneakers, eyes) remain 100% opaque while edges blend cleanly.
+ */
+async function extractTrimmedLogoForeground() {
+  const { data, info } = await sharp(logoSourcePath)
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -61,58 +45,48 @@ async function getCleanedShowcaseBuffer() {
   const h = info.height;
   const rgba = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
 
-  // Flood-fill enclosed pure-white background pockets (arm/tank gap + hair loops)
-  // while leaving Jamshid's white eyes, shirt, and sneakers intact.
-  const isPureWhiteBg = (idx) => {
+  const isOuterCream = (idx) => {
     const r = rgba[idx];
     const g = rgba[idx + 1];
     const b = rgba[idx + 2];
     const a = rgba[idx + 3];
     if (a < 180) return false;
-    return r >= 225 && g >= 225 && b >= 225 && Math.max(r, g, b) - Math.min(r, g, b) <= 28;
+    return r >= 224 && g >= 216 && b >= 202 && Math.max(r, g, b) - Math.min(r, g, b) <= 28;
   };
-
-  const seeds = [
-    [476, 334], // enclosed triangle between chest, arms & tank
-    [561, 47],  // hair loop top-right
-    [564, 115], // hair loop right
-    [521, 26],  // hair loop top
-    [346, 107], // hair loop left
-    [602, 283], // handlebar gap
-    [602, 296], // handlebar gap 2
-  ];
 
   const removed = new Uint8Array(w * h);
   const queue = [];
-  for (const [sx, sy] of seeds) {
-    if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
-      const pi = sy * w + sx;
-      if (!removed[pi] && isPureWhiteBg(pi * 4)) {
-        removed[pi] = 1;
-        queue.push(pi);
-      }
+  const trySeed = (x, y) => {
+    const pi = y * w + x;
+    if (!removed[pi] && isOuterCream(pi * 4)) {
+      removed[pi] = 1;
+      queue.push(pi);
     }
+  };
+
+  for (let x = 0; x < w; x++) {
+    trySeed(x, 0);
+    trySeed(x, h - 1);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    trySeed(0, y);
+    trySeed(w - 1, y);
   }
 
-  while (queue.length > 0) {
-    const cur = queue.pop();
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
     const cx = cur % w;
     const cy = (cur / w) | 0;
     rgba[cur * 4 + 3] = 0;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-        const ni = ny * w + nx;
-        if (!removed[ni] && isPureWhiteBg(ni * 4)) {
-          removed[ni] = 1;
-          queue.push(ni);
-        }
-      }
-    }
+
+    if (cx + 1 < w) trySeed(cx + 1, cy);
+    if (cx - 1 >= 0) trySeed(cx - 1, cy);
+    if (cy + 1 < h) trySeed(cx, cy + 1);
+    if (cy - 1 >= 0) trySeed(cx, cy - 1);
   }
 
-  // Soft 1px edge de-fringe around newly cleared pockets
+  // Soft 1px edge feathering on perimeter adjacent to cleared cream pixels
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const pi = y * w + x;
@@ -125,30 +99,26 @@ async function getCleanedShowcaseBuffer() {
       if (touchesRemoved) {
         const minC = Math.min(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
         const maxC = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
-        if (minC > 190 && maxC - minC < 32) {
-          rgba[idx + 3] = Math.round(a * 0.25);
+        if (minC > 195 && maxC - minC < 32) {
+          rgba[idx + 3] = Math.round(a * 0.3);
         }
       }
     }
   }
 
-  return sharp(Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength), {
-    raw: { width: w, height: h, channels: 4 },
-  })
+  const cleanBuffer = await sharp(
+    Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+    { raw: { width: w, height: h, channels: 4 } }
+  )
     .png()
     .toBuffer();
+
+  return sharp(cleanBuffer).trim().png().toBuffer();
 }
 
-async function renderForeground(cleanedShowcaseBuffer, sizePx, safeRatio = 0.56) {
-  // Trim transparent padding around Jamshid + bike, tilt into a lively wheelie, place cleanly
-  const trimmed = await sharp(cleanedShowcaseBuffer)
-    .trim()
-    .rotate(-10, { background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png()
-    .toBuffer();
-
-  const targetBox = Math.round(sizePx * safeRatio);
-  const resized = await sharp(trimmed)
+async function compositeCenteredEmblem(trimmedEmblemBuffer, canvasPx, fillRatio) {
+  const targetBox = Math.round(canvasPx * fillRatio);
+  const resized = await sharp(trimmedEmblemBuffer)
     .resize(targetBox, targetBox, { fit: 'inside', kernel: 'lanczos3' })
     .png()
     .toBuffer();
@@ -156,52 +126,40 @@ async function renderForeground(cleanedShowcaseBuffer, sizePx, safeRatio = 0.56)
   const meta = await sharp(resized).metadata();
   const rw = meta.width ?? targetBox;
   const rh = meta.height ?? targetBox;
-
-  // Soft drop shadow beneath bike
-  const shadowSvg = `
-    <svg width="${sizePx}" height="${sizePx}" xmlns="http://www.w3.org/2000/svg">
-      <ellipse cx="${Math.round(sizePx * 0.5)}" cy="${Math.round(sizePx * 0.5 + rh * 0.45)}"
-        rx="${Math.round(rw * 0.38)}" ry="${Math.round(sizePx * 0.032)}"
-        fill="#000000" opacity="0.45"/>
-    </svg>
-  `;
-
-  const left = Math.round((sizePx - rw) / 2);
-  const top = Math.round((sizePx - rh) / 2 - sizePx * 0.01);
+  const left = Math.round((canvasPx - rw) / 2);
+  const top = Math.round((canvasPx - rh) / 2);
 
   return sharp({
     create: {
-      width: sizePx,
-      height: sizePx,
+      width: canvasPx,
+      height: canvasPx,
       channels: 4,
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     },
   })
-    .composite([
-      { input: Buffer.from(shadowSvg), top: 0, left: 0 },
-      { input: resized, top, left },
-    ])
+    .composite([{ input: resized, top, left }])
     .png()
     .toBuffer();
 }
 
 async function generateIcons() {
-  const cleanedShowcase = await getCleanedShowcaseBuffer();
+  const trimmedEmblem = await extractTrimmedLogoForeground();
   const bgBuffer = await sharp(Buffer.from(backgroundSvg)).png().toBuffer();
-  const fgAdaptiveMaster = await renderForeground(cleanedShowcase, ADAPTIVE_MASTER, 0.56);
 
-  // Adaptive safe zone is the center 72/108 (= 66.67%) of the 108dp canvas.
-  // Crop the center 68% of the adaptive composite so legacy & Myket 512px icons match adaptive launchers!
-  const adaptiveFull = await sharp(bgBuffer)
-    .composite([{ input: fgAdaptiveMaster, top: 0, left: 0 }])
+  // Adaptive icon safe zone is ~66.67% (72/108dp); 62% preserves full circle + Persian title cleanly
+  const fgAdaptiveMaster = await compositeCenteredEmblem(trimmedEmblem, ADAPTIVE_MASTER, 0.62);
+
+  // Full legacy square icon fills 90% cleanly on the warm cream backdrop
+  const fgLegacySquare = await compositeCenteredEmblem(trimmedEmblem, LEGACY_MASTER, 0.90);
+  const legacySquareMaster = await sharp(bgBuffer)
+    .composite([{ input: fgLegacySquare, top: 0, left: 0 }])
     .png()
     .toBuffer();
 
-  const cropSize = Math.round(ADAPTIVE_MASTER * (72 / 108));
-  const cropOffset = Math.round((ADAPTIVE_MASTER - cropSize) / 2);
-  const legacySquareMaster = await sharp(adaptiveFull)
-    .extract({ left: cropOffset, top: cropOffset, width: cropSize, height: cropSize })
-    .resize(LEGACY_MASTER, LEGACY_MASTER, { kernel: 'lanczos3' })
+  // Round legacy icon uses 84% emblem so text corners sit neatly inside circular mask
+  const fgRoundSquare = await compositeCenteredEmblem(trimmedEmblem, LEGACY_MASTER, 0.84);
+  const roundComposed = await sharp(bgBuffer)
+    .composite([{ input: fgRoundSquare, top: 0, left: 0 }])
     .png()
     .toBuffer();
 
@@ -210,18 +168,25 @@ async function generateIcons() {
       <circle cx="${LEGACY_MASTER / 2}" cy="${LEGACY_MASTER / 2}" r="${LEGACY_MASTER / 2}" fill="#ffffff"/>
     </svg>
   `;
-  const legacyRoundMaster = await sharp(legacySquareMaster)
+  const legacyRoundMaster = await sharp(roundComposed)
     .composite([{ input: Buffer.from(circleMaskSvg), blend: 'dest-in' }])
     .png()
     .toBuffer();
 
-  // Always export the exact 512x512 Myket store icon
+  // Export exact 512x512 Myket store icon & crisp web favicon
   fs.mkdirSync(myketAssetsDir, { recursive: true });
   await sharp(legacySquareMaster)
     .resize(512, 512, { kernel: 'lanczos3' })
     .png({ compressionLevel: 9 })
     .toFile(path.join(myketAssetsDir, 'myket-icon-512.png'));
-  console.log('Generated myket-assets/myket-icon-512.png');
+  console.log('Generated myket-assets/myket-icon-512.png from jamshid_logo.jpg');
+
+  fs.mkdirSync(path.dirname(webFaviconPath), { recursive: true });
+  await sharp(legacyRoundMaster)
+    .resize(192, 192, { kernel: 'lanczos3' })
+    .png({ compressionLevel: 9 })
+    .toFile(webFaviconPath);
+  console.log('Generated public/favicon.png');
 
   if (!fs.existsSync(androidResDir)) {
     console.log('android/ res directory not present yet; skipped Android res icon generation.');
@@ -257,7 +222,6 @@ async function generateIcons() {
       .toFile(path.join(dir, 'ic_launcher_background.png'));
   }
 
-  // Point adaptive XMLs directly to mipmap raster background + foreground so all launchers render identically
   const anyDpiDir = path.join(androidResDir, 'mipmap-anydpi-v26');
   fs.mkdirSync(anyDpiDir, { recursive: true });
   const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -269,11 +233,11 @@ async function generateIcons() {
   fs.writeFileSync(path.join(anyDpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
   fs.writeFileSync(path.join(anyDpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
 
-  // Update fallback background color & remove Capacitor default vector placeholders
+  // Dark launch backdrop color for styles.xml / simple image-free startup splash
   const bgColorXmlPath = path.join(androidResDir, 'values/ic_launcher_background.xml');
   fs.writeFileSync(
     bgColorXmlPath,
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#2A1A10</color>\n</resources>\n`,
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#14120F</color>\n</resources>\n`,
     'utf8'
   );
   for (const stale of [
@@ -284,8 +248,7 @@ async function generateIcons() {
   }
   console.log('Generated Android adaptive & legacy mipmap launcher icons.');
 
-  // Generate warm dark #120f0d splash screens matching PlayableGameView readiness screen
-  const trimmedBike = await sharp(cleanedShowcase).trim().png().toBuffer();
+  // Simple, smooth, image-free game-themed Android splash drawables matching PlayableGameView
   const splashTargets = [
     { rel: 'drawable/splash.png', w: 1280, h: 720 },
     { rel: 'drawable-land-mdpi/splash.png', w: 480, h: 320 },
@@ -303,41 +266,24 @@ async function generateIcons() {
   for (const t of splashTargets) {
     const outPath = path.join(androidResDir, t.rel);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    const minSide = Math.min(t.w, t.h);
-    const bikeSize = Math.round(minSide * 0.44);
-    const bikeBuf = await sharp(trimmedBike)
-      .resize(bikeSize, bikeSize, { fit: 'inside', kernel: 'lanczos3' })
-      .png()
-      .toBuffer();
-    const bm = await sharp(bikeBuf).metadata();
-    const bw = bm.width ?? bikeSize;
-    const bh = bm.height ?? bikeSize;
-
     const glowSvg = `
       <svg width="${t.w}" height="${t.h}" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <radialGradient id="g" cx="50%" cy="50%" r="48%">
-            <stop offset="0%" stop-color="#F5B841" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="#120F0D" stop-opacity="0"/>
+          <radialGradient id="g" cx="50%" cy="48%" r="52%">
+            <stop offset="0%" stop-color="#E8A938" stop-opacity="0.16"/>
+            <stop offset="100%" stop-color="#14120F" stop-opacity="0"/>
           </radialGradient>
         </defs>
-        <rect width="${t.w}" height="${t.h}" fill="#120F0D"/>
+        <rect width="${t.w}" height="${t.h}" fill="#14120F"/>
         <rect width="${t.w}" height="${t.h}" fill="url(#g)"/>
       </svg>
     `;
 
     await sharp(Buffer.from(glowSvg))
-      .composite([
-        {
-          input: bikeBuf,
-          left: Math.round((t.w - bw) / 2),
-          top: Math.round((t.h - bh) / 2),
-        },
-      ])
       .png({ compressionLevel: 9 })
       .toFile(outPath);
   }
-  console.log('Generated Android splash screen drawables.');
+  console.log('Generated image-free game-themed Android splash drawables.');
 }
 
 generateIcons().catch((err) => {

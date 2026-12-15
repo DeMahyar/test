@@ -462,7 +462,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                       type="button"
                       data-testid="select-bike-btn"
                       onClick={handleBuyOrSelectBike}
-                      className="h-9 px-5 rounded-xl bg-gradient-to-b from-[#F5B841] to-[#D48A1E] border border-[#FFF5D6]/55 text-[#1B1612] font-black text-xs sm:text-sm cursor-pointer hover:brightness-105 active:scale-95 transition-all"
+                      className="h-9 px-5 rounded-xl border jm-btn-gold font-black text-xs sm:text-sm cursor-pointer active:scale-95 transition-all"
                     >
                       {APP_STRINGS.garage.selectBikeBtn}
                     </button>
@@ -473,8 +473,8 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                       onClick={handleBuyOrSelectBike}
                       className={`h-9 px-5 rounded-xl border font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-lg cursor-pointer active:scale-95 transition-all ${
                         canAffordViewedBike
-                          ? 'bg-gradient-to-b from-[#34D399] to-[#15803D] border-[#D1FAE5]/60 text-[#FFFDF7] hover:brightness-105'
-                          : 'bg-[#26201C]/92 border-[#E5A93B]/55 text-[#FDE68A]'
+                          ? 'jm-btn-green'
+                          : 'bg-[#26201C] border-[#E5A93B] text-[#FDE68A]'
                       }`}
                     >
                       <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -581,9 +581,9 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                         {bar.valueLabel}
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[#120F0D]/90 border border-[#F5ECDA]/15 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[#120F0D] border border-[#F5ECDA]/15 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-l from-[#34D399] via-[#F5B841] to-[#EA580C] transition-[width] duration-200"
+                        className="h-full rounded-full jm-bar-perf transition-[width] duration-200"
                         style={{ width: `${Math.round(bar.ratio * 100)}%` }}
                       />
                     </div>
@@ -694,9 +694,9 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                         }
                         className={`w-full h-8 sm:h-9 rounded-lg border text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
                           isMax
-                            ? 'bg-[#14532D]/85 border-[#4ADE80]/40 text-[#86EFAC] cursor-default'
+                            ? 'bg-[#14532D] border-[#4ADE80]/40 text-[#86EFAC] cursor-default'
                             : canAfford
-                              ? 'bg-gradient-to-b from-[#2EB872] to-[#157A48] border-[#A7F3D0]/50 text-[#FFFDF7] cursor-pointer hover:brightness-110 active:scale-[0.97] shadow-[0_3px_10px_rgba(0,0,0,0.35)]'
+                              ? 'jm-btn-upgrade cursor-pointer active:scale-[0.97]'
                               : 'bg-[#26211D] border-[#F5ECDA]/14 text-[#A89E8E] opacity-80 cursor-not-allowed'
                         }`}
                       >
@@ -761,7 +761,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                       <h2 className="text-lg sm:text-xl font-black text-[#FFFDF7] leading-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
                         {formatPersianNumber(stage.orderNumber)}. {stage.name}
                       </h2>
-                      <span className="inline-flex items-center rounded-full bg-gradient-to-b from-[#F0C264] to-[#C88E2B] text-[#1C1611] px-3 py-0.5 text-[11px] font-black shadow-md">
+                      <span className="inline-flex items-center rounded-full jm-pill-gold px-3 py-0.5 text-[11px] font-black shadow-md">
                         {stage.surfaceBadge}
                       </span>
                     </div>
@@ -780,7 +780,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                       )}
 
                       {isSelected && (
-                        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-gradient-to-b from-[#F5C663] to-[#D49328] text-[#1C1611] px-3 py-0.5 text-[11px] font-black shadow-lg whitespace-nowrap">
+                        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-full jm-pill-gold px-3 py-0.5 text-[11px] font-black shadow-lg whitespace-nowrap">
                           <Check className="w-3.5 h-3.5 stroke-[3]" />
                           <span>{APP_STRINGS.roads.selectedRouteBadge}</span>
                         </div>
@@ -820,12 +820,12 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
                           onClick={() => handleStageCardAction(playableId)}
                           className={`w-full h-10 rounded-xl border font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] ${
                             isSelected
-                              ? 'bg-gradient-to-b from-[#69522B] to-[#4A381D] border-[#E5A93B] text-[#FFF3D1] shadow-[inset_0_1px_0_rgba(255,245,214,0.3)]'
+                              ? 'jm-btn-bronze'
                               : isUnlocked
                                 ? 'bg-[#29231E] hover:bg-[#352D27] border-[#E5A93B]/55 text-[#FFF7E6]'
                                 : canAffordUnlock
-                                  ? 'bg-gradient-to-b from-[#2EB872] to-[#157A48] border-[#A7F3D0]/55 text-[#FFFDF7] hover:brightness-110 shadow-[0_4px_12px_rgba(0,0,0,0.4)]'
-                                  : 'bg-gradient-to-b from-[#206B47] to-[#144B30] border-[#6EE7B7]/35 text-[#E2FCEB] opacity-90 hover:brightness-105'
+                                  ? 'jm-btn-upgrade'
+                                  : 'jm-btn-upgrade-locked opacity-90'
                           }`}
                         >
                           {isSelected ? (
@@ -883,9 +883,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
             aria-current={activeTab === 'stage' ? 'page' : undefined}
             onClick={() => handleSwitchDockTab('stage')}
             className={`flex-1 sm:flex-none h-11 rounded-xl border px-2 sm:px-5 flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-black whitespace-nowrap cursor-pointer transition-all active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A93B] ${
-              activeTab === 'stage'
-                ? 'bg-gradient-to-b from-[#E5A93B] to-[#B97B1D] border-[#FEF3C7]/60 text-[#1C1815] shadow-[0_6px_16px_rgba(0,0,0,0.48)]'
-                : 'tehran-hud-chip text-[#F6EFE2] hover:border-[#E5A93B]/65'
+              activeTab === 'stage' ? 'jm-btn-gold' : 'jm-btn-dark-tab'
             }`}
           >
             <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -899,9 +897,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
             aria-current={activeTab === 'garage' ? 'page' : undefined}
             onClick={() => handleSwitchDockTab('garage')}
             className={`flex-1 sm:flex-none h-11 rounded-xl border px-2 sm:px-5 flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-black whitespace-nowrap cursor-pointer transition-all active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A93B] ${
-              activeTab === 'garage'
-                ? 'bg-gradient-to-b from-[#E5A93B] to-[#B97B1D] border-[#FEF3C7]/60 text-[#1C1815] shadow-[0_6px_16px_rgba(0,0,0,0.48)]'
-                : 'tehran-hud-chip text-[#F6EFE2] hover:border-[#E5A93B]/65'
+              activeTab === 'garage' ? 'jm-btn-gold' : 'jm-btn-dark-tab'
             }`}
           >
             <MotorcycleDockIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -923,7 +919,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
             getSharedAudioManager().playUiClick();
             onStartRun();
           }}
-          className="h-11 shrink-0 rounded-xl border border-[#A7F3D0]/60 bg-gradient-to-b from-[#34D399] to-[#15803D] px-3.5 sm:px-8 flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-base font-black text-[#FFFDF7] whitespace-nowrap shadow-[0_6px_20px_rgba(16,185,129,0.32),0_4px_12px_rgba(0,0,0,0.5)] cursor-pointer hover:brightness-105 active:scale-[0.97] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841]"
+          className="h-11 shrink-0 rounded-xl border jm-btn-green px-3.5 sm:px-8 flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-base font-black whitespace-nowrap cursor-pointer active:scale-[0.97] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B841]"
         >
           <MotorcycleDockIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           <span>{APP_STRINGS.nav.startRun}</span>
@@ -985,7 +981,7 @@ export const GarageMenu: React.FC<GarageMenuProps> = ({
             <button
               type="button"
               onClick={() => setSettingsOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-b from-[#E5A93B] to-[#C28422] hover:brightness-105 text-[#1C1815] font-black text-xs cursor-pointer"
+              className="w-full py-2.5 rounded-xl border jm-btn-gold font-black text-xs cursor-pointer"
             >
               {APP_STRINGS.garage.settingsClose}
             </button>

@@ -39,8 +39,7 @@ import { SimulationViewport, type RunResultSummary } from './SimulationViewport'
 
 type GameScreenState = 'PLAYING' | 'GARAGE' | 'PAUSED' | 'GAME_OVER';
 
-const SPLASH_DURATION_MS = 1450;
-const SPLASH_EMBLEM_SRC = '/assets/baked/splash/jamshid_emblem.webp';
+const SPLASH_DURATION_MS = 720;
 const SOUND_WAVE_BARS = [24, 42, 62, 34, 78, 96, 56, 86, 68, 44, 74, 50, 32, 46, 28];
 
 function checkIsAutostart(): boolean {
@@ -105,34 +104,19 @@ export function PlayableGameView() {
       .progress
   );
 
-  // Smooth ~1.5s startup splash screen timer (skipped on ?autostart=1)
+  // Smooth startup loading progress without 60fps React re-render overhead
   useEffect(() => {
     if (!showSplash) return;
-    let rafId = 0;
-    const startMs = performance.now();
-
-    const stepSplash = (now: number) => {
-      const elapsed = now - startMs;
-      const t = Math.min(1, elapsed / SPLASH_DURATION_MS);
-      // Ease-out curve so progress moves smoothly to 100%
-      const eased = 1 - Math.pow(1 - t, 2.2);
-      setSplashVisualProgress(Math.max(0.12, eased));
-      if (t >= 1) {
-        setSplashMinElapsed(true);
-        return;
-      }
-      rafId = window.requestAnimationFrame(stepSplash);
-    };
-
-    rafId = window.requestAnimationFrame(stepSplash);
-    const safetyTimer = window.setTimeout(() => {
+    const rafTick = window.requestAnimationFrame(() => {
       setSplashVisualProgress(1);
+    });
+    const minTimer = window.setTimeout(() => {
       setSplashMinElapsed(true);
-    }, SPLASH_DURATION_MS + 1100);
+    }, SPLASH_DURATION_MS);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(safetyTimer);
+      window.cancelAnimationFrame(rafTick);
+      window.clearTimeout(minTimer);
     };
   }, [showSplash]);
 
@@ -438,7 +422,7 @@ export function PlayableGameView() {
       className="relative flex-none flex flex-col w-full h-full overflow-hidden bg-[#14120F]"
     >
       {showSplash ? (
-        /* BRANDED 1.5s STARTUP SPLASH SCREEN (matches Reference #1) */
+        /* SIMPLE GAME-THEMED STARTUP LOADING SCREEN (zero images, GPU-smooth CSS transitions) */
         <div
           dir="rtl"
           data-testid="splash-screen"
@@ -448,75 +432,53 @@ export function PlayableGameView() {
             paddingLeft: 'calc(var(--safe-left) + 16px)',
             paddingRight: 'calc(var(--safe-right) + 16px)',
           }}
-          className="relative flex-1 w-full h-full flex flex-col items-center justify-between bg-[#14120F] text-[#FFF7E6] select-none overflow-hidden"
+          className="relative flex-1 w-full h-full flex flex-col items-center justify-center bg-[#14120F] text-[#FFF7E6] select-none overflow-hidden"
         >
-          {/* Warm ambient radial backdrop glow */}
+          {/* Warm ambient Tehran dusk horizon glow */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'radial-gradient(ellipse 68% 58% at 50% 47%, rgba(232, 169, 56, 0.14) 0%, rgba(20, 18, 15, 0) 72%)',
+                'radial-gradient(ellipse 68% 58% at 50% 48%, rgba(232, 169, 56, 0.14) 0%, rgba(20, 18, 15, 0) 72%)',
             }}
           />
 
-          {/* Subtle Persian geometric outer border frame */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-3 sm:inset-5 rounded-2xl border border-[#D6A24C]/28"
-          >
-            <PersianCornerFiligree position="tl" />
-            <PersianCornerFiligree position="tr" />
-            <PersianCornerFiligree position="bl" />
-            <PersianCornerFiligree position="br" />
-          </div>
+          {/* Minimal Centered Game-Themed Typography & Smooth Progress Bar */}
+          <div className="relative z-10 w-full max-w-sm px-6 flex flex-col items-center gap-6">
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center gap-2 text-[11px] font-extrabold text-[#E5C98E]/90 tracking-wide">
+                <span className="w-1.5 h-1.5 rotate-45 bg-[#E5A93B]" aria-hidden="true" />
+                <span>{APP_STRINGS.loading.studioCredit}</span>
+                <span className="w-1.5 h-1.5 rotate-45 bg-[#E5A93B]" aria-hidden="true" />
+              </div>
 
-          {/* Top Golden Display Headline */}
-          <div className="relative z-10 pt-3 sm:pt-6 text-center">
-            <h1 className="text-3xl sm:text-5xl font-black tracking-tight bg-gradient-to-b from-[#FFF1C2] via-[#F2BC4F] to-[#B6781E] bg-clip-text text-transparent drop-shadow-[0_6px_18px_rgba(0,0,0,0.75)]">
-              {APP_STRINGS.brand.fullTitle}
-            </h1>
-          </div>
+              <h1
+                style={{ textShadow: '0 4px 16px rgba(0,0,0,0.75)' }}
+                className="font-display text-3xl sm:text-5xl font-black tracking-tight text-[#F5C563]"
+              >
+                {APP_STRINGS.brand.fullTitle}
+              </h1>
 
-          {/* Center Wheelie Silhouette Emblem */}
-          <div className="relative z-10 flex items-center justify-center w-full max-w-[200px] sm:max-w-[260px] md:max-w-[290px] max-h-[34vh] px-3 my-auto">
-            <div className="relative w-full aspect-[560/394] max-h-[34vh] flex items-center justify-center">
-              <img
-                src={SPLASH_EMBLEM_SRC}
-                alt={APP_STRINGS.brand.fullTitle}
-                draggable={false}
-                style={{
-                  maskImage:
-                    'radial-gradient(ellipse 68% 66% at 50% 50%, #000 54%, rgba(0,0,0,0.4) 76%, transparent 95%)',
-                  WebkitMaskImage:
-                    'radial-gradient(ellipse 68% 66% at 50% 50%, #000 54%, rgba(0,0,0,0.4) 76%, transparent 95%)',
-                }}
-                className="w-full h-full object-contain mix-blend-lighten"
-              />
+              {/* Sleek stylized road stripe divider */}
+              <div className="mx-auto w-28 h-[3px] rounded-full bg-[#2C251F] overflow-hidden relative">
+                <div className="absolute inset-y-0 w-10 rounded-full bg-[#F5B841] jm-loading-sheen" />
+              </div>
             </div>
-          </div>
 
-          {/* Bottom Progress Bar & Studio Badge */}
-          <div className="relative z-10 w-full max-w-md px-6 pb-3 sm:pb-5 flex flex-col items-center gap-3">
             <div className="w-full space-y-2">
-              <div className="w-full h-3 sm:h-3.5 rounded-full bg-[#241F1B] border border-[#E5A93B]/45 p-[2px] overflow-hidden shadow-[0_0_20px_rgba(232,169,56,0.18)]">
+              <div className="w-full h-3 rounded-full bg-[#241F1B] border border-[#E5A93B]/45 p-[2px] overflow-hidden shadow-[0_0_18px_rgba(232,169,56,0.16)]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-l from-[#FFE49B] via-[#F0B43E] to-[#C27D19] shadow-[0_0_12px_rgba(245,184,65,0.65)] transition-[width] duration-100"
+                  className="h-full rounded-full jm-bar-loading transition-[width] duration-500 ease-out"
                   style={{ width: `${combinedSplashPct}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-xs sm:text-sm font-bold text-[#EFE4CE]/90 px-1">
+              <div className="flex items-center justify-between text-xs font-bold text-[#EFE4CE]/90 px-1">
                 <span>{APP_STRINGS.loading.subtitle}</span>
                 <span className="font-black text-[#F5C563] tabular-nums">
                   {formatPersianNumber(combinedSplashPct)}٪
                 </span>
               </div>
-            </div>
-
-            <div className="inline-flex items-center gap-2 rounded-lg bg-[#1D1814]/90 border border-[#D6A24C]/35 px-3.5 py-1 text-[11px] sm:text-xs font-extrabold text-[#E5C98E]">
-              <span className="w-1.5 h-1.5 rotate-45 bg-[#E5A93B]" aria-hidden="true" />
-              <span>{APP_STRINGS.loading.studioCredit}</span>
-              <span className="w-1.5 h-1.5 rotate-45 bg-[#E5A93B]" aria-hidden="true" />
             </div>
           </div>
         </div>
@@ -604,7 +566,7 @@ export function PlayableGameView() {
                       audioManager.playUiClick();
                       setScreen('PLAYING');
                     }}
-                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-b from-[#16B981] to-[#0D8A62] hover:from-[#1EC98F] hover:to-[#0F9B6E] border border-[#6EE7B7]/45 text-white font-black text-base flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(16,185,129,0.28)] transition-colors cursor-pointer"
+                    className="w-full py-3 px-4 rounded-xl border jm-btn-green font-black text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>{APP_STRINGS.pause.resume}</span>
                     <Play className="w-4 h-4 fill-current" />
@@ -613,7 +575,7 @@ export function PlayableGameView() {
                   <button
                     type="button"
                     onClick={handleQuickRestart}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-b from-[#332C26] to-[#231E1A] hover:from-[#3D352E] hover:to-[#2B2520] border border-[#F5ECDA]/22 text-[#FFF7E6] font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full py-2.5 px-4 rounded-xl border jm-btn-charcoal font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>{APP_STRINGS.pause.restart}</span>
                     <RotateCcw className="w-4 h-4" />
@@ -622,7 +584,7 @@ export function PlayableGameView() {
                   <button
                     type="button"
                     onClick={() => openGarage('garage')}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-b from-[#F2C15B] to-[#C88823] hover:from-[#F7CB6E] hover:to-[#D5942B] border border-[#FDE68A]/65 text-[#1B150E] font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(232,169,56,0.24)] transition-colors cursor-pointer"
+                    className="w-full py-2.5 px-4 rounded-xl border jm-btn-gold font-black text-sm sm:text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>{APP_STRINGS.pause.backToGarage}</span>
                     <Home className="w-4 h-4" />
@@ -684,7 +646,7 @@ export function PlayableGameView() {
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 rounded-full bg-gradient-to-b from-[#FFF3CE] to-[#D9A74A] shadow transition-transform ${
+                        className={`inline-block h-4 w-4 rounded-full jm-pill-gold shadow transition-transform ${
                           saveData.soundMuted ? 'translate-x-1' : 'translate-x-5'
                         }`}
                       />
@@ -766,7 +728,7 @@ export function PlayableGameView() {
                         {formatPersianNumber(gameOverBestRecord)} {APP_STRINGS.roads.meterUnit}
                       </span>
                       {lastResult.isNewBest && (
-                        <span className="inline-flex items-center rounded-md bg-gradient-to-b from-[#F9D672] to-[#D29225] border border-[#FFF1C2]/70 px-2 py-0.5 text-[10px] sm:text-[11px] font-black text-[#1C140A] shadow-[0_2px_10px_rgba(245,197,99,0.5)]">
+                        <span className="inline-flex items-center rounded-md jm-pill-gold border border-[#FFF1C2]/70 px-2 py-0.5 text-[10px] sm:text-[11px] font-black shadow-[0_2px_10px_rgba(245,197,99,0.5)]">
                           {APP_STRINGS.gameOver.newRecordBadge}
                         </span>
                       )}
@@ -804,7 +766,7 @@ export function PlayableGameView() {
                       data-start="true"
                       data-testid="gameover-restart-btn"
                       onClick={handleQuickRestart}
-                      className="col-start-2 h-10 px-4 rounded-xl bg-gradient-to-b from-[#16B981] to-[#0D8A62] hover:from-[#1EC98F] hover:to-[#0F9B6E] border border-[#6EE7B7]/45 text-white font-black text-sm flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(16,185,129,0.28)] transition-colors cursor-pointer"
+                      className="col-start-2 h-10 px-4 rounded-xl border jm-btn-green font-black text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <span>{APP_STRINGS.gameOver.playAgain}</span>
                       <RotateCcw className="w-4 h-4" />
@@ -824,7 +786,7 @@ export function PlayableGameView() {
                     <button
                       type="button"
                       onClick={() => openGarage('garage')}
-                      className="h-10 px-4 rounded-xl bg-gradient-to-b from-[#F2C15B] to-[#C88823] hover:from-[#F7CB6E] hover:to-[#D5942B] border border-[#FDE68A]/65 text-[#1B150E] font-black text-sm flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(232,169,56,0.25)] transition-colors cursor-pointer"
+                      className="h-10 px-4 rounded-xl border jm-btn-gold font-black text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <span>{APP_STRINGS.gameOver.goToGarage}</span>
                       <Bike className="w-4 h-4" />
