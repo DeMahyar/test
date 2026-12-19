@@ -34,7 +34,7 @@ export interface BakedLinkMeta extends BakedSpriteMeta {
   scaleFactor: number;
 }
 
-export type PlayableBikeId = 'cross125' | 'desert_beast';
+export type PlayableBikeId = 'cross125' | 'desert_beast' | 'suzuki1000';
 
 export interface BakedBikeSpriteSet {
   bikeChassis: BakedSpriteMeta;

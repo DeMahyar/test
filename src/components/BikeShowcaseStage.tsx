@@ -84,6 +84,7 @@ const STAGE_LAYOUTS: Record<
   ReturnType<typeof computeBikeOnlyStageLayout>
 > = {
   cross125: computeBikeOnlyStageLayout('cross125'),
+  suzuki1000: computeBikeOnlyStageLayout('cross125'),
   desert_beast: computeBikeOnlyStageLayout('desert_beast'),
 };
 

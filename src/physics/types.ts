@@ -23,6 +23,7 @@ export type JointId =
   | 'rider_foot_peg';
 
 export interface PhysicsConfig {
+  sportFrame?: boolean;
   // 1. Chassis & Mass Distribution
   chassisMass: number; // kg (main frame + engine)
   comOffsetX: number; // m (-0.25 rear to +0.25 front)

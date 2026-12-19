@@ -112,6 +112,7 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
 
   const bikes: Record<PlayableBikeId, BikeSpriteLayers> = {
     cross125: createEmptyBikeLayers(m.bikeBlueprint.wheelCenterPx, m.bikeBlueprint.wheelRadiusPx),
+    suzuki1000: createEmptyBikeLayers(200,195),
     desert_beast: createEmptyBikeLayers(m.bike2Blueprint.wheelCenterPx, m.bike2Blueprint.wheelRadiusPx),
   };
 
@@ -194,6 +195,7 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
   const syncFromCache = () => {
     syncBikeSet('cross125');
     syncBikeSet('desert_beast');
+    syncBikeSet('suzuki1000');
 
     const rider = manager.getSource(m.moto.riderSeated.url);
     bundle.riderCanvas = rider;

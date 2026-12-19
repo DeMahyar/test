@@ -1,3 +1,5 @@
+import { FINISH, type RacePose } from '../game/race';
+import { solveTwoBoneIK } from '../physics/ik';
 import type { RagdollLimbTransform, RenderSnapshot } from '../physics/motorcycleWorld';
 import { STAGES, type StageId } from '../physics/stages';
 import type { CollectibleItem, TerrainProp } from '../physics/terrain';
@@ -555,7 +557,7 @@ function drawWheelFallback(
   ctx.restore();
 }
 
-const scenery: HTMLImageElement[]=[];
+
 let panorama: HTMLImageElement | undefined;
 let panoramaId: StageId | undefined;
 export function loadPanorama(id:StageId){
@@ -563,13 +565,6 @@ export function loadPanorama(id:StageId){
   panoramaId=id;
   panorama=new Image();
   panorama.src=`/${id==='tehran'?'sunset':id}-lite.webp`;
-  const regional=id==='countryside'?[0,3,4]:id==='forest'?[1,2,3,4]:id==='desert'?[5]:[];
-  for(const i of regional){
-    if(scenery[i])continue;
-    const sprite=scenery[i]=new Image();
-    sprite.src=`/prop-${i}.webp`;
-    void sprite.decode().catch(()=>{});
-  }
   void panorama.decode().catch(()=>{});
 }
 
@@ -960,33 +955,9 @@ function drawStageProp(
   stageId: RenderSnapshot['stageId'],
   terrain: Vec2Point[]
 ): void {
-  const s = prop.scale;
+
   sampleTerrainArrayYAndSlope(terrain, prop.x, SCRATCH_SAMPLE);
   const groundY = SCRATCH_SAMPLE.y;
-  const building=prop.kind==='cabin'||prop.kind==='teahouse';
-  const spriteIndex=prop.kind==='teahouse'?0:prop.kind==='cabin'?1:prop.kind==='tree'?
-    (stageId==='forest'&&Math.sin(prop.x)>.1?2:3):prop.kind==='rock'?5:
-    prop.kind==='fern'||prop.kind==='bush'?4:-1;
-  if(spriteIndex>=0){
-    const image=scenery[spriteIndex];
-    if(!image?.naturalWidth)return;
-    const w=(building?3.8:spriteIndex===4?1.45:spriteIndex===5?2.2:3.55)*s;
-    const h=w*image.naturalHeight/image.naturalWidth;
-    let base=groundY-h*.10;
-    if(building){
-      let top=groundY;
-      for(let i=-2;i<=2;i++){
-        sampleTerrainArrayYAndSlope(terrain,prop.x+w*.25*i,SCRATCH_SAMPLE);
-        top=Math.max(top,SCRATCH_SAMPLE.y);
-      }
-      base=top-.27;
-      ctx.fillStyle='#615342';
-      ctx.fillRect(prop.x-w*.45,base-.75,w*.9,1.02);
-    }
-    ctx.save();ctx.translate(prop.x,base);ctx.scale(Math.sin(prop.x*2)>0?-1:1,-1);
-    ctx.drawImage(image,-w*.5,-h,w,h);ctx.restore();return;
-  }
-
   ctx.save();
   ctx.translate(prop.x, groundY - 0.12);
 
@@ -1602,7 +1573,19 @@ function buildBikeRenderMetrics(
   };
 }
 
+// Profile rectified to a 412 px axle span in the source art. Hip and bar
+// coordinates are chassis-local; never infer them from compressing axles.
+const sportScale=1.56/412;
+const sportRider=.001185;
 const BIKE_RENDER_METRICS: Record<PlayableBikeId, BikeRenderMetrics> = {
+  suzuki1000: {
+    bikeWorldS:sportScale/2,bikeOriginX:-296*sportScale,bikeOriginY:.39-293*sportScale,
+    bikeDrawW:600*sportScale,bikeDrawH:412*sportScale,
+    riderDrawX:-935*sportRider,riderDrawY:-1155*sportRider,
+    riderDrawW:2400*sportRider,riderDrawH:1792*sportRider,
+    restPitchRad:.41,hipLocalX:-.39,hipLocalY:.325,
+    swingarmPivotLocal:{x:-.17,y:-.23},forkBootLocal:{x:.445,y:.37},wheelVisualRadius:.36,
+  },
   cross125: buildBikeRenderMetrics(
     BIKE_BLUEPRINT_GEOM,
     RIDER_BLUEPRINT_GEOM,
@@ -1635,7 +1618,8 @@ export function renderMotorcycleScene(
   sprites: CustomMotoSpriteBundle = getSharedCustomMotoSprites(),
   bikeId: PlayableBikeId = 'cross125',
   compression = 0,
-  reduceMotion = false
+  reduceMotion = false,
+  field?: RacePose[]
 ): void {
   const stage = STAGES[snap.stageId] ?? STAGES.countryside;
 
@@ -1753,126 +1737,28 @@ export function renderMotorcycleScene(
   }
   ctx.globalAlpha = 1;
 
-  // 6 & 7. Motorcycle + Rider Rendering (dynamic per-bike selection)
-  const activeBikeSet = sprites.bikes[bikeId]?.ready
-    ? sprites.bikes[bikeId]
-    : sprites.bikes.cross125;
-  const activeBikeId: PlayableBikeId = sprites.bikes[bikeId]?.ready ? bikeId : 'cross125';
-  const bm = BIKE_RENDER_METRICS[activeBikeId];
-
-  const useCustomSprites =
-    activeBikeSet.ready &&
-    activeBikeSet.bikeChassisCanvas !== null &&
-    activeBikeSet.wheelCanvas !== null &&
-    sprites.riderCanvas !== null &&
-    activeBikeSet.rearSwingarm !== null &&
-    activeBikeSet.frontForkLeg !== null;
-
-  if (useCustomSprites) {
-    // 6A. Spinning Pre-Baked Native-Artwork Rear & Front Wheels
-    drawCustomSpinningWheel(
-      ctx,
-      activeBikeSet.wheelCanvas!,
-      activeBikeSet.wheelCenterPx,
-      activeBikeSet.wheelRadiusPx,
-      snap.rearWheelPos,
-      snap.rearWheelAngle,
-      bm.wheelVisualRadius
-    );
-    drawCustomSpinningWheel(
-      ctx,
-      activeBikeSet.wheelCanvas!,
-      activeBikeSet.wheelCenterPx,
-      activeBikeSet.wheelRadiusPx,
-      snap.frontWheelPos,
-      snap.frontWheelAngle,
-      bm.wheelVisualRadius
-    );
-
-    // 6B. Articulated Rear Monoshock Coil Spring + Front Telescopic Fork + Rear Swingarm
-    drawCoilSpring(
-      ctx,
-      snap.rearShockTopWorld.x,
-      snap.rearShockTopWorld.y,
-      snap.rearShockBottomWorld.x,
-      snap.rearShockBottomWorld.y,
-      6,
-      0.044,
-      snap.rearTravelRatio > 0.84 ? '#EF4444' : activeBikeId === 'desert_beast' ? '#F5B841' : '#94A3B8',
-      0.024
-    );
-
-    const forkBootWorld = chassisLocalToWorld(
-      bm.forkBootLocal,
-      snap.chassisPos,
-      snap.chassisAngle
-    );
-    drawCustomSuspensionLink(
-      ctx,
-      activeBikeSet.frontForkLeg!,
-      forkBootWorld,
-      snap.frontWheelPos,
-      bm.bikeWorldS,
-      false
-    );
-
-    const swingarmPivotWorld = chassisLocalToWorld(
-      bm.swingarmPivotLocal,
-      snap.chassisPos,
-      snap.chassisAngle
-    );
-    drawCustomSuspensionLink(
-      ctx,
-      activeBikeSet.rearSwingarm!,
-      swingarmPivotWorld,
-      snap.rearWheelPos,
-      bm.bikeWorldS,
-      true
-    );
-
-    // 6C. Pre-Baked GPU-Ready Motorcycle Chassis
-    ctx.save();
-    ctx.translate(snap.chassisPos.x, snap.chassisPos.y);
-    ctx.rotate(snap.chassisAngle);
-    ctx.scale(1, -1);
-    ctx.drawImage(
-      activeBikeSet.bikeChassisCanvas!,
-      bm.bikeOriginX,
-      bm.bikeOriginY,
-      bm.bikeDrawW,
-      bm.bikeDrawH
-    );
-
-    // 7A. Mounted Rider (Jamshid) — Firmly Planted on Calibrated Seat Pivot
-    if (!snap.crashed) {
-      ctx.save();
-      ctx.translate(bm.hipLocalX, -bm.hipLocalY);
-      ctx.rotate(bm.restPitchRad + snap.riderVisualLeanRad + compression*.43);
-      ctx.scale(1 + compression*.12,1-compression);
-      ctx.drawImage(
-        sprites.riderCanvas!,
-        bm.riderDrawX,
-        bm.riderDrawY,
-        bm.riderDrawW,
-        bm.riderDrawH
-      );
+  if(field){
+    if(viewLeft<FINISH && viewRight>FINISH){
+      sampleTerrainArrayYAndSlope(terrain,FINISH,SCRATCH_SAMPLE);
+      ctx.save();ctx.translate(FINISH,SCRATCH_SAMPLE.y);
+      ctx.fillStyle='#232233';ctx.fillRect(-.036,0,.072,3.3);
+      for(let row=0;row<4;row++)for(let col=0;col<7;col++){
+        ctx.fillStyle=(row+col)%2?'#171822':'#fffbe9';ctx.fillRect(col*.17,3.13-row*.17,.172,.172);
+      }
       ctx.restore();
     }
-    ctx.restore(); // End chassis local space
-
-    // 7B. Full Bilateral Articulated 2D Ragdoll Death Animation (11 independent Planck bodies)
-    if (snap.crashed) {
-      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
-    }
-  } else {
-    drawWheelFallback(ctx, snap.rearWheelPos, snap.rearWheelAngle, 0.36, true);
-    drawWheelFallback(ctx, snap.frontWheelPos, snap.frontWheelAngle, 0.36, false);
-    drawLimbCapsule(ctx, snap.swingarmPivotWorld, snap.rearWheelPos, 0.048, '#CBD5E1');
-    drawLimbCapsule(ctx, snap.forkCollarWorld, snap.frontWheelPos, 0.048, '#334155');
-    if (snap.crashed) {
-      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
+    for(const rival of field){
+      const pos=rival.snap.chassisPos;
+      if(pos.x<viewLeft||pos.x>viewRight)continue;
+      ctx.save();ctx.translate(0,.017*rival.lane);
+      drawMachine(ctx,rival.snap,rival.id,sprites,timeSec,0,rival.paint);
+      ctx.translate(pos.x, pos.y+1.42+rival.lane*.18);ctx.scale(1/camera.zoom,-1/camera.zoom);
+      ctx.fillStyle='#171522e8';ctx.beginPath();ctx.roundRect(-26,-12,52,22,9);ctx.fill();
+      ctx.fillStyle=rival.paint;ctx.font='900 13px Vazirmatn Variable, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(rival.name,0,0);
+      ctx.restore();
     }
   }
+  drawMachine(ctx,snap,bikeId,sprites,timeSec,compression);
 
   ctx.restore(); // Exit world-space Y-up transform
 
@@ -1948,4 +1834,180 @@ export function renderMotorcycleScene(
       ctx.restore();
     }
   }
+}
+
+function drawMachine(ctx:CanvasRenderingContext2D,snap:RenderSnapshot,bikeId:PlayableBikeId,sprites:CustomMotoSpriteBundle,timeSec:number,compression:number,paint?:string){
+  // 6 & 7. Motorcycle + Rider Rendering (dynamic per-bike selection)
+  const activeBikeSet = sprites.bikes[bikeId]?.ready
+    ? sprites.bikes[bikeId]
+    : sprites.bikes.cross125;
+  const activeBikeId: PlayableBikeId = sprites.bikes[bikeId]?.ready ? bikeId : 'cross125';
+  const bm = BIKE_RENDER_METRICS[activeBikeId];
+
+  const useCustomSprites =
+    activeBikeSet.ready &&
+    activeBikeSet.bikeChassisCanvas !== null &&
+    activeBikeSet.wheelCanvas !== null &&
+    sprites.riderCanvas !== null &&
+    activeBikeSet.rearSwingarm !== null &&
+    activeBikeSet.frontForkLeg !== null;
+
+  if (useCustomSprites) {
+    // 6A. Spinning Pre-Baked Native-Artwork Rear & Front Wheels
+    drawCustomSpinningWheel(
+      ctx,
+      activeBikeSet.wheelCanvas!,
+      activeBikeSet.wheelCenterPx,
+      activeBikeSet.wheelRadiusPx,
+      snap.rearWheelPos,
+      snap.rearWheelAngle,
+      bm.wheelVisualRadius
+    );
+    drawCustomSpinningWheel(
+      ctx,
+      activeBikeSet.wheelCanvas!,
+      activeBikeSet.wheelCenterPx,
+      activeBikeSet.wheelRadiusPx,
+      snap.frontWheelPos,
+      snap.frontWheelAngle,
+      bm.wheelVisualRadius
+    );
+
+    // 6B. Articulated Rear Monoshock Coil Spring + Front Telescopic Fork + Rear Swingarm
+    drawCoilSpring(
+      ctx,
+      snap.rearShockTopWorld.x,
+      snap.rearShockTopWorld.y,
+      snap.rearShockBottomWorld.x,
+      snap.rearShockBottomWorld.y,
+      6,
+      0.044,
+      snap.rearTravelRatio > 0.84 ? '#EF4444' : activeBikeId === 'desert_beast' ? '#F5B841' : '#94A3B8',
+      0.024
+    );
+
+    if(activeBikeId==='suzuki1000'){
+      drawLimbCapsule(ctx,snap.tripleClampWorld,snap.frontWheelPos,.04,'#efac48');
+      drawLimbCapsule(ctx,snap.forkCollarWorld,snap.frontWheelPos,.056,'#48526b');
+      drawLimbCapsule(ctx,snap.swingarmPivotWorld,snap.rearWheelPos,.072,'#34394a');
+      drawLimbCapsule(ctx,snap.countershaftWorld,snap.rearWheelPos,.023,'#b5b6b9');
+    }else{
+    const forkBootWorld = chassisLocalToWorld(
+      bm.forkBootLocal,
+      snap.chassisPos,
+      snap.chassisAngle
+    );
+    drawCustomSuspensionLink(
+      ctx,
+      activeBikeSet.frontForkLeg!,
+      forkBootWorld,
+      snap.frontWheelPos,
+      bm.bikeWorldS,
+      false
+    );
+
+    const swingarmPivotWorld = chassisLocalToWorld(
+      bm.swingarmPivotLocal,
+      snap.chassisPos,
+      snap.chassisAngle
+    );
+    drawCustomSuspensionLink(
+      ctx,
+      activeBikeSet.rearSwingarm!,
+      swingarmPivotWorld,
+      snap.rearWheelPos,
+      bm.bikeWorldS,
+      true
+    );
+
+    }
+    // 6C. Pre-Baked GPU-Ready Motorcycle Chassis
+    ctx.save();
+    ctx.translate(snap.chassisPos.x, snap.chassisPos.y);
+    ctx.rotate(snap.chassisAngle);
+    ctx.scale(1, -1);
+    ctx.drawImage(
+      activeBikeSet.bikeChassisCanvas!,
+      bm.bikeOriginX,
+      bm.bikeOriginY,
+      bm.bikeDrawW,
+      bm.bikeDrawH
+    );
+
+    // 7A. Mounted Rider (Jamshid) — Firmly Planted on Calibrated Seat Pivot
+    if (!snap.crashed && !paint) {
+      ctx.save();
+      ctx.translate(bm.hipLocalX, -bm.hipLocalY);
+      if(activeBikeId==='suzuki1000'){
+        compression=Math.max(-.025,Math.min(.053,compression));
+        ctx.rotate(bm.restPitchRad+Math.tanh(snap.riderVisualLeanRad)*.22+compression*.2);
+      }else ctx.rotate(bm.restPitchRad + snap.riderVisualLeanRad + compression*.43);
+      ctx.scale(1 + compression*.12,1-compression);
+      ctx.drawImage(
+        sprites.riderCanvas!,
+        bm.riderDrawX,
+        bm.riderDrawY,
+        bm.riderDrawW,
+        bm.riderDrawH
+      );
+      ctx.restore();
+    }
+    ctx.restore(); // End chassis local space
+
+    if(paint && !snap.crashed)drawCompetitor(ctx,snap,paint);
+    // 7B. Full Bilateral Articulated 2D Ragdoll Death Animation (11 independent Planck bodies)
+    if (snap.crashed) {
+      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
+    }
+  } else {
+    drawWheelFallback(ctx, snap.rearWheelPos, snap.rearWheelAngle, 0.36, true);
+    drawWheelFallback(ctx, snap.frontWheelPos, snap.frontWheelAngle, 0.36, false);
+    drawLimbCapsule(ctx, snap.swingarmPivotWorld, snap.rearWheelPos, 0.048, '#CBD5E1');
+    drawLimbCapsule(ctx, snap.forkCollarWorld, snap.frontWheelPos, 0.048, '#334155');
+    if (snap.crashed) {
+      drawArticulatedJamshidRagdoll(ctx, snap, sprites.ragdollParts, timeSec);
+    }
+  }
+
+}
+
+function drawCompetitor(ctx:CanvasRenderingContext2D,s:RenderSnapshot,color:string){
+  // Re-solve against the interpolated pose, not the previous simulation tick.
+  const shoulder=s.shoulderWorld,hip=s.hipWorld,grip=s.handlebarGripWorld,peg=s.footpegWorld;
+  const elbow=solveTwoBoneIK(shoulder,grip,.34,.32,-1).midPoint;
+  const knee=solveTwoBoneIK(hip,peg,.42,.40,1).midPoint;
+  const dark='#191d30',trim='#e5ecf8';
+  const part=(a:Vec2Point,b:Vec2Point,r:number,fill:string)=>drawLimbCapsule(ctx,a,b,r,fill);
+  const along=(a:Vec2Point,b:Vec2Point,k:number)=>({x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k});
+  // Far arm and leg sit behind the near-side suit seams.
+  const far=(point:Vec2Point)=>({x:point.x+.055,y:point.y+.041});
+  part(shoulder,far(elbow),.079,dark);part(far(elbow),far(grip),.062,'#434461');
+  part(hip,far(knee),.092,dark);part(far(knee),far(peg),.073,'#353a4e');
+  part(shoulder,s.headPos,.085,dark);
+  part(hip,shoulder,.151,dark);
+  part(along(hip,shoulder,.32),shoulder,.146,color);
+  part(along(hip,shoulder,.28),along(hip,shoulder,.32),.138,trim);
+  part(along(hip,shoulder,.65),shoulder,.098,'#303044');
+  part(hip,knee,.112,'#2c344e');
+  part(along(hip,knee,.17),along(hip,knee,.83),.024,color);
+  part(knee,peg,.083,dark);
+  part(knee,along(knee,peg,.16),.092,color);
+  const toe={x:peg.x+.16*Math.cos(s.chassisAngle),y:peg.y+.16*Math.sin(s.chassisAngle)};
+  part(peg,toe,.072,'#444c62');
+  part(shoulder,elbow,.092,color);part(elbow,grip,.073,dark);
+  part(along(elbow,grip,.48),along(elbow,grip,.68),.074,trim);
+  part(shoulder,along(shoulder,elbow,.22),.066,trim);
+  part(along(shoulder,elbow,.63),elbow,.069,'#33364b');
+  part(along(elbow,grip,.90),grip,.078,color);
+  ctx.save();ctx.translate(s.headPos.x,s.headPos.y);ctx.rotate(s.headAngle);
+  const shell=ctx.createLinearGradient(0,.29,0,-.22);
+  shell.addColorStop(0,trim);shell.addColorStop(.29,color);shell.addColorStop(1,dark);
+  ctx.fillStyle=shell;ctx.strokeStyle='#111523';ctx.lineWidth=.026;
+  ctx.beginPath();ctx.ellipse(.025,.048,.273,.265,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#10192a';ctx.beginPath();ctx.roundRect(.013,-.029,.298,.148,.057);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#a8eaff';ctx.fillRect(.09,.066,.18,.021);
+  ctx.fillStyle=trim;ctx.beginPath();ctx.moveTo(-.217,.114);ctx.lineTo(-.031,.17);ctx.lineTo(.14,.18);ctx.lineTo(-.028,.13);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#161828';ctx.fillRect(.115,-.106,.118,.035);
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(-.055,.035,.045,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.restore();
 }

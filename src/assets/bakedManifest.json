@@ -199,6 +199,60 @@
           "nativeHeight": 768,
           "bytes": 29794
         }
+      },
+      "suzuki1000": {
+        "bikeChassis": {
+          "url": "/assets/baked/moto/sport_chassis.webp",
+          "width": 1200,
+          "height": 824,
+          "nativeWidth": 1200,
+          "nativeHeight": 824,
+          "bytes": 120682
+        },
+        "wheel": {
+          "url": "/assets/baked/moto/sport_wheel.webp",
+          "width": 400,
+          "height": 400,
+          "nativeWidth": 400,
+          "nativeHeight": 400,
+          "bytes": 30848
+        },
+        "rearSwingarm": {
+          "url": "/assets/baked/moto/bike1_rear_swingarm.webp",
+          "width": 320,
+          "height": 131,
+          "nativeWidth": 508,
+          "nativeHeight": 208,
+          "bytes": 7014,
+          "pivotX": 285.3543307086614,
+          "pivotY": 34.01574803149606,
+          "axleX": 34.330708661417326,
+          "axleY": 96.06299212598425,
+          "lengthPx": 258.57826537711685,
+          "scaleFactor": 0.6299212598425197
+        },
+        "frontForkLeg": {
+          "url": "/assets/baked/moto/bike1_front_fork_leg.webp",
+          "width": 227,
+          "height": 320,
+          "nativeWidth": 243,
+          "nativeHeight": 342,
+          "bytes": 8968,
+          "pivotX": 50.44444444444444,
+          "pivotY": 50.44444444444444,
+          "axleX": 175.1543209876543,
+          "axleY": 267.6358024691358,
+          "lengthPx": 250.44887563738894,
+          "scaleFactor": 0.934156378600823
+        },
+        "thumbnail": {
+          "url": "/assets/baked/moto/sport_thumb.webp",
+          "width": 340,
+          "height": 233,
+          "nativeWidth": 2002,
+          "nativeHeight": 1373,
+          "bytes": 21238
+        }
       }
     }
   },

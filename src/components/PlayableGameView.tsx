@@ -260,7 +260,9 @@ export function PlayableGameView() {
     });
   }, [audioManager]);
 
-  const handleStartRun = useCallback(() => {
+  const [race,setRace]=useState(false);
+  const handleStartRun = useCallback((competitive:boolean) => {
+    setRace(competitive);
     setSceneReady(assetManager.isSceneReady("gameplay"));
     setLastResult(null);
     setScreen("PLAYING");
@@ -417,7 +419,7 @@ export function PlayableGameView() {
         />
       ) : (
         <>
-          <SimulationViewport
+          <SimulationViewport race={race}
             stageId={saveData.selectedStage}
             bikeId={saveData.selectedBikeId}
             config={effectiveConfig}
@@ -447,7 +449,7 @@ export function PlayableGameView() {
                 <h2>
                   {screen === "PAUSED"
                     ? APP_STRINGS.pause.title
-                    : lastResult?.reason === "OUT_OF_FUEL"
+                    : lastResult?.racePlace ? `رتبهٔ ${formatPersianNumber(lastResult.racePlace)} از ۴` : lastResult?.reason === "OUT_OF_FUEL"
                       ? APP_STRINGS.gameOver.outOfFuelTitle
                       : APP_STRINGS.gameOver.crashedTitle}
                 </h2>

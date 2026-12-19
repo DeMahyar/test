@@ -49,6 +49,14 @@ export interface ShowcaseBikeMeta {
 }
 
 export const BIKE_CATALOG: Record<PlayableBikeId, BikeDefinition> = {
+  suzuki1000: {
+    id:'suzuki1000', name:'سوزوکی ۱۰۰۰', shortName:'سوزوکی ۱۰۰۰',
+    subtitle:'کلاس: سوپراسپرت ۱۰۰۰', price:0, playable:true, defaultOwned:true,
+    physics:{ chassisMass:108, rearMotorTorqueBonus:155, maxWheelSpeedBonus:16,
+      frontForkFreqBonus:1.12, frontForkDampingBonus:.18, frontForkTravelBonus:-.058,
+      rearShockFreqBonus:1.05, rearShockDampingBonus:.16, rearSwingarmLimitDeg:22,
+      wheelFrictionBonus:.12, leanTorqueBonus:62, wheelVisualRadius:.36 },
+  },
   cross125: {
     id: 'cross125',
     name: 'کراس ۱۲۵ (ساده)',
@@ -100,18 +108,11 @@ export const BIKE_CATALOG: Record<PlayableBikeId, BikeDefinition> = {
 export const SHOWCASE_BIKES: Record<ShowcaseBikeId, ShowcaseBikeMeta> = {
   cross125: BIKE_CATALOG.cross125,
   desert_beast: BIKE_CATALOG.desert_beast,
-  suzuki1000: {
-    id: 'suzuki1000',
-    name: 'سوزوکی ۱۰۰۰ (قفل)',
-    shortName: 'سوزوکی ۱۰۰۰ (قفل)',
-    subtitle: 'کلاس: سوپراسپرت ۱۰۰۰ • به‌زودی',
-    price: 85000,
-    playable: false,
-  },
+  suzuki1000: BIKE_CATALOG.suzuki1000,
 };
 
 export const SHOWCASE_BIKE_ORDER: ShowcaseBikeId[] = ['cross125', 'desert_beast', 'suzuki1000'];
-export const PLAYABLE_BIKE_IDS: PlayableBikeId[] = ['cross125', 'desert_beast'];
+export const PLAYABLE_BIKE_IDS: PlayableBikeId[] = ['cross125', 'desert_beast', 'suzuki1000'];
 
 export interface BikeUpgradeSet {
   engine: number; // 1..10
@@ -160,13 +161,13 @@ export function computeBikePerformanceBars(
   const isBeast = bikeId === 'desert_beast';
 
   const topSpeedVal = Math.round(
-    (isBeast ? 215 : 165) + eng * 6 + exh * 4 + gbx * 2
+    (bikeId==='suzuki1000'?245:isBeast ? 215 : 165) + eng * 6 + exh * 4 + gbx * 2
   );
   const torqueVal = Math.round(
     320 + bike.physics.rearMotorTorqueBonus + eng * 34 + exh * 14 + gbx * 18
   );
   const suspensionVal = +(
-    (isBeast ? 0.62 : 0.48) +
+    (bikeId==='suzuki1000'?0.42:isBeast ? 0.62 : 0.48) +
     sus * 0.04
   ).toFixed(2);
   const balanceVal = Math.round(

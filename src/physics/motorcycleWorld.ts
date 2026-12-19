@@ -416,6 +416,14 @@ export class MotorcycleWorld {
     this.rebuildWorld(0, 0);
   }
 
+  public settleOnGrid(x=0) {
+    if (x!==0) this.rebuildWorld(x,0);
+    for(let i=0;i<38;i++)this.step(1/60,{throttle:0,brake:0,lean:0,pump:false});
+    this.fuelPct=100;
+    this.maxDistanceM=0;
+    this.drainEvents();
+  }
+
   public reset(dropHeightM = 0): void {
     this.rebuildWorld(0, dropHeightM);
   }
@@ -424,7 +432,7 @@ export class MotorcycleWorld {
     const prev = this.config;
     this.config = { ...next };
 
-    const geometryChanged =
+    const geometryChanged = prev.sportFrame !== next.sportFrame ||
       Math.abs(prev.forkRakeDeg - next.forkRakeDeg) > 0.01 ||
       Math.abs(prev.frontForkTravel - next.frontForkTravel) > 0.001 ||
       Math.abs(prev.rearSwingarmLimitDeg - next.rearSwingarmLimitDeg) > 0.01;
@@ -532,6 +540,13 @@ export class MotorcycleWorld {
   }
 
   private rebuildWorld(spawnX: number, dropHeightM: number): void {
+    const sport = this.config.sportFrame;
+    this.tripleClampLocal = sport ? planck.Vec2(.445,.37) : planck.Vec2(.42,.34);
+    this.seatMountLocal = sport ? planck.Vec2(-.39,.155) : planck.Vec2(-.29,.18);
+    this.handlebarLocal = sport ? planck.Vec2(.29,.31) : planck.Vec2(.35,.44);
+    this.footpegLocal = sport ? planck.Vec2(-.235,-.225) : planck.Vec2(-.10,-.34);
+    this.swingarmPivotLocal = sport ? planck.Vec2(-.17,-.23) : planck.Vec2(-.18,-.25);
+    this.rearAxleLocalOnSwingarm = sport ? planck.Vec2(-.61,-.19) : planck.Vec2(-.58,-.17);
     this.world = new planck.World({
       gravity: planck.Vec2(0, -this.config.gravity),
     });
@@ -622,7 +637,10 @@ export class MotorcycleWorld {
     });
 
     this.chassis.createFixture({
-      shape: new planck.PolygonShape([
+      shape: new planck.PolygonShape(sport ? [
+        planck.Vec2(-.54,.24),planck.Vec2(-.33,-.38),planck.Vec2(.31,-.39),
+        planck.Vec2(.48,.26),planck.Vec2(.15,.42),
+      ] : [
         planck.Vec2(-0.46, 0.18),
         planck.Vec2(-0.26, -0.34),
         planck.Vec2(0.18, -0.34),
@@ -1062,7 +1080,7 @@ export class MotorcycleWorld {
 
     // Keep detachedRider telemetry updated for existing physics/riderMotion consumers
     const seatHipWorld = this.chassis.getWorldPoint(
-      planck.Vec2(CALIBRATED_SEAT_HIP.hipLocalX, CALIBRATED_SEAT_HIP.hipLocalY)
+      this.config.sportFrame ? planck.Vec2(-.39,.285) : planck.Vec2(CALIBRATED_SEAT_HIP.hipLocalX, CALIBRATED_SEAT_HIP.hipLocalY)
     );
     const bikeVel = this.chassis.getLinearVelocity();
     const groundYAtSpawn = this.sampleTerrainY(seatHipWorld.x);
@@ -1316,7 +1334,7 @@ export class MotorcycleWorld {
         this.applyLiveJointParameters(0);
       }
     }
-    if (!anyGrounded && this.landingDampingActive) {
+    if (!anyGrounded && this.landingDampingActive && (!this.config.sportFrame || this.airTimeSec > .085)) {
       this.landingRecoveryTimer = 0;
       this.landingDampingActive = false;
       this.applyLiveJointParameters(0);
@@ -1723,7 +1741,7 @@ export class MotorcycleWorld {
 
       if (this.airTimeSec >= landCfg.minAirTimeForRecoverySec) {
         // Trigger smooth physical landing shock absorption (never snaps or teleports!)
-        this.landingRecoveryTimer = landCfg.recoveryDurationSec;
+        this.landingRecoveryTimer = landCfg.recoveryDurationSec * (this.config.sportFrame ? 1.35 : 1);
         if (!this.landingDampingActive) {
           this.landingDampingActive = true;
           this.applyLiveJointParameters(this.tuning.suspension.landingImpactExtraDamping);

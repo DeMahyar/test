@@ -15,7 +15,7 @@ import {
 } from './stages';
 import { MotorcycleWorld } from './motorcycleWorld';
 
-test('Motorcycle catalog configures Bike 1 free/owned, Bike 2 locked at 25,000 coins, and Suzuki 1000 locked preview slot', () => {
+test('Motorcycle catalog configures Bike 1 free/owned, Bike 2 locked at 25,000 coins, and Suzuki 1000 playable', () => {
   assert.deepEqual(SHOWCASE_BIKE_ORDER, ['cross125', 'desert_beast', 'suzuki1000']);
   assert.equal(BIKE_CATALOG.cross125.price, 0);
   assert.equal(BIKE_CATALOG.cross125.defaultOwned, true);
@@ -26,6 +26,7 @@ test('Motorcycle catalog configures Bike 1 free/owned, Bike 2 locked at 25,000 c
   const save = createDefaultSaveData();
   assert.equal(save.selectedBikeId, 'cross125');
   assert.equal(save.ownedBikes.cross125, true);
+  assert.equal(save.ownedBikes.suzuki1000,true);
   assert.equal(save.ownedBikes.desert_beast, false);
 });
 

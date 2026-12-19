@@ -885,3 +885,10 @@
     font-size: min(12vw, 8dvh);
   }
 }
+
+.mode section {max-width:850px}
+.mode .sheet {grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.mode .row {min-height:clamp(100px,25vh,190px);font-size:1.2em;background:linear-gradient(140deg,#272336f7,#110f1cf5);border-bottom:4px solid #ffaa25;transition:transform .2s}
+.mode .row:hover,.mode .row:focus-visible {transform:translateY(-4px);border-color:#ffcd4a}
+.mode .row small{line-height:1.85;font-size:.65em}
+.mode svg {flex-shrink:0}

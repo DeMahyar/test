@@ -1,3 +1,4 @@
+import { Race } from '../game/race';
 import {VolumeX, Volume2, RotateCcw, House, Pause} from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotorcycleWorld } from '../physics/motorcycleWorld';
@@ -31,6 +32,7 @@ import {
 } from '../physics/camera';
 
 export interface RunResultSummary {
+  racePlace?: number;
   reason: GameOverReason;
   stageId: StageId;
   distanceM: number;
@@ -43,6 +45,7 @@ export interface RunResultSummary {
 }
 
 interface SimulationViewportProps {
+  race?: boolean;
   stageId: StageId;
   bikeId?: PlayableBikeId;
   config: PhysicsConfig;
@@ -67,6 +70,7 @@ function triggerJamshidReaction(event: DialogueEventType): void {
 export const SimulationViewport: React.FC<SimulationViewportProps> = ({
   stageId,
   bikeId = 'cross125',
+  race=false,
   config,
   bestDistanceM,
   paused,
@@ -80,6 +84,9 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const raceRef=useRef<Race|null>(null);
+  const raceHud=useRef<HTMLDivElement>(null);
+  const countdown=useRef<HTMLDivElement>(null);
   const worldRef = useRef<MotorcycleWorld | null>(null);
   const fxRef = useRef<VisualFXPool>(new VisualFXPool(120, 24));
   const recordBrokenThisRunRef = useRef(false);
@@ -246,6 +253,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     traumaRef.current = 0;
     fxRef.current.clear();
     world.setStage(stageId, config);
+    if(race)world.settleOnGrid();
+    raceRef.current=race?new Race(stageId):null;
     const snap = world.getRenderSnapshot(false);
     const camCfg = layoutMetricsRef.current.camera;
     cameraRef.current.x = snap.chassisPos.x + camCfg.lookAheadBaseM;
@@ -278,6 +287,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 
     const world = new MotorcycleWorld(config, stageIdRef.current);
     worldRef.current = world;
+    if(race)world.settleOnGrid();
+    raceRef.current=race?new Race(stageIdRef.current):null;
     const customSprites = getSharedCustomMotoSprites();
     const unsubSprites = customSprites.subscribe(() => {
       dirtyWhilePausedRef.current = true;
@@ -590,7 +601,14 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
       const rawDt = Math.min(0.05, Math.max(0.001, frameIntervalMs / 1000));
       lastTime = now;
 
-      const isPaused = pausedRef.current;
+      const contest=raceRef.current;
+      if(contest && !pausedRef.current) contest.countdown=Math.max(0,contest.countdown-rawDt);
+      const waiting=!!contest?.countdown;
+      if(countdown.current && contest){
+        countdown.current.hidden=!waiting;
+        countdown.current.textContent=formatPersianNumber(Math.ceil(contest.countdown));
+      }
+      const isPaused = pausedRef.current || waiting;
       audio.setEngineActive(!isPaused && !runEndedRef.current);
 
       const gasHeld = keysRef.current.gas || touchRef.current.gas;
@@ -623,6 +641,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         let substeps = 0;
         while (accumulator >= FIXED_DT && substeps < 4) {
           world.step(FIXED_DT, input);
+          if(contest){
+            contest.step(FIXED_DT,world.getTelemetry().distanceM);
+            if(contest.complete){accumulator=0;break;}
+          }
           accumulator -= FIXED_DT;
           substeps++;
         }
@@ -809,13 +831,15 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           const triggerFromCrash =
             telNow.gameOverReason === 'DRIVER_DOWN' && snapNow.deathAnim.readyForGameOver;
           const triggerFromFuel = telNow.gameOverReason === 'OUT_OF_FUEL';
-          if (triggerFromCrash || triggerFromFuel) {
+          const finished=contest?.complete && !telNow.crashed;
+          if (triggerFromCrash || triggerFromFuel || finished) {
             runEndedRef.current = true;
             if (outOfFuelBannerRef.current) outOfFuelBannerRef.current.style.display = 'none';
             const prevBest = Math.floor(bestDistanceRef.current);
             const finalDist = Math.max(0, Math.floor(telNow.maxDistanceM));
             callbacksRef.current.onGameOver({
               reason: telNow.gameOverReason,
+              racePlace:finished?contest?.place:undefined,
               stageId: stageIdRef.current,
               distanceM: finalDist,
               isNewBest: finalDist > prevBest && finalDist > 0,
@@ -883,8 +907,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           customSprites,
           bikeIdRef.current,
           still?0:Math.min(.115,compression)+.034*rush+.009*Math.sin(elapsedSec*3.4),
-          still
+          still,
+          contest?.visible(snap.chassisPos.x,Math.min(1,accumulator/FIXED_DT))
         );
+        if(contest && raceHud.current){
+          const text=`رتبه ${formatPersianNumber(contest.place)} از ۴   •   ${formatPersianNumber(contest.remaining)} متر تا پایان`;
+          if(raceHud.current.textContent!==text)raceHud.current.textContent=text;
+        }
         if(rush>.025){
           ctx.globalAlpha=rush*.42;
           ctx.fillStyle='#fffae3';
@@ -975,6 +1004,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         data-testid="gameplay-hud"
         className="pointer-events-none absolute inset-0 z-10"
       >
+        {race && <>
+          <div ref={raceHud} dir="rtl" className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap top-[max(55px,10%)] rounded-full bg-[#151222ed] border border-amber-400/65 px-4 py-1 text-xs sm:text-sm font-black text-amber-300"/>
+          <div ref={countdown} className="absolute top-[max(90px,16%)] left-1/2 -translate-x-1/2 text-5xl sm:text-6xl font-black text-amber-300" style={{textShadow:'0 4px 2px #181321,0 0 18px #181321'}}>۳</div>
+        </>}
         {/* TOP SAFE-AREA BAR: Single clean non-overlapping flex row */}
         <div
           style={{

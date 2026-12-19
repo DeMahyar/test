@@ -314,15 +314,16 @@ export function buildArcadePhysicsConfig(
 
   return {
     ...DEFAULT_PHYSICS_CONFIG,
+    sportFrame: bikeId==='suzuki1000',
     chassisMass: p.chassisMass,
     comOffsetX: 0.05 - bal * 0.002,
-    comOffsetY: -0.15 - bal * 0.004,
+    comOffsetY: (bikeId==='suzuki1000'?-.192:-.15) - bal * 0.004,
     gravity: stage.gravity,
 
     frontForkFreq: (4.3 + p.frontForkFreqBonus + sus * 0.16) * gravSpringFactor,
     frontForkDamping: Math.min(0.92, 0.56 + p.frontForkDampingBonus + sus * 0.034),
     frontForkTravel: 0.30 + p.frontForkTravelBonus + sus * 0.006,
-    forkRakeDeg: 26,
+    forkRakeDeg: bikeId==='suzuki1000'?23:26,
 
     rearShockFreq: (4.7 + p.rearShockFreqBonus + sus * 0.17) * gravSpringFactor,
     rearShockDamping: Math.min(0.94, 0.58 + p.rearShockDampingBonus + sus * 0.034),
@@ -382,11 +383,13 @@ export function createDefaultSaveData(): SaveGameData {
     selectedBikeId: 'cross125',
     ownedBikes: {
       cross125: true,
+      suzuki1000: true,
       desert_beast: false,
     },
     upgradesByBike: {
       cross125: b1,
       desert_beast: b2,
+      suzuki1000: createDefaultBikeUpgrades(),
     },
     upgrades: { ...b1 },
     bestDistance: {
@@ -569,6 +572,7 @@ export function loadSaveData(): SaveGameData {
 
     const ownedBikes: Record<PlayableBikeId, boolean> = {
       cross125: true,
+      suzuki1000: true,
       desert_beast: Boolean(
         storedOwned?.desert_beast ?? parsed.ownedBikes?.desert_beast ?? false
       ),
@@ -576,7 +580,7 @@ export function loadSaveData(): SaveGameData {
 
     const rawSelectedBike = storedSelectedBike ?? parsed.selectedBikeId;
     const selectedBikeId: PlayableBikeId =
-      rawSelectedBike === 'desert_beast' && ownedBikes.desert_beast
+      rawSelectedBike === 'suzuki1000' ? 'suzuki1000' : rawSelectedBike === 'desert_beast' && ownedBikes.desert_beast
         ? 'desert_beast'
         : 'cross125';
 
@@ -601,6 +605,7 @@ export function loadSaveData(): SaveGameData {
     const upgradesByBike: Record<PlayableBikeId, BikeUpgradeSet> = {
       cross125: b1Upgrades,
       desert_beast: b2Upgrades,
+      suzuki1000: sanitizeUpgradeSet(parsed.upgradesByBike?.suzuki1000),
     };
 
     return {

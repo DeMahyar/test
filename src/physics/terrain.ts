@@ -113,8 +113,8 @@ export class EndlessTerrainStream {
   private nextFuelX: number;
   private nextCoinArcX = 16;
   private nextSignpostX = 100;
-  private nextPropX = -8;
-  private nextLandmarkX = 28;
+
+
   private spawnedEntranceSign = false;
   private nextCollectibleId = 1;
 
@@ -155,11 +155,6 @@ export class EndlessTerrainStream {
     // Spawn iconic grounded Persian stage entrance road sign right ahead of the start pad
     if (!this.spawnedEntranceSign && this.nextGenerateX > 10) {
       this.spawnedEntranceSign = true;
-      const green = this.stageId==='forest'||this.stageId==='countryside';
-      if(green || this.stageId==='desert'){
-        this.props.push({x:-5.1,y:0,kind:green?'tree':'rock',scale:1.1});
-        this.props.push({x:3.8,y:0,kind:green?'bush':'rock',scale:.65});
-      } else if (this.stageId==='tehran') this.props.push({x:-4.6,y:0,kind:'streetlamp',scale:1});
       const sx = 6.2;
       this.props.push({
         x: sx,
@@ -229,83 +224,6 @@ export class EndlessTerrainStream {
         label: `${formatPersianNumber(sx)} متر`,
       });
       this.nextSignpostX += 100;
-    }
-
-    // Spawn iconic grounded regional landmarks every ~48-70m
-    while (this.nextLandmarkX < this.nextGenerateX - 6) {
-      let lx = this.nextLandmarkX;
-      // Locate a level building pad across the entire footprint, not just at its centre.
-      let relief = Infinity;
-      if(this.stageId==='forest'||this.stageId==='countryside'){
-        for(let dx=-13;dx<=13;dx+=.5){
-          const x=this.nextLandmarkX+dx;
-          if(Math.abs(x-Math.round(x/100)*100)<4) continue;
-          const heights=[-2,-1,0,1,2].map(off=>evaluateArcadeTerrainY(this.stageId,x+off));
-          const spread=Math.max(...heights)-Math.min(...heights);
-          if(spread<relief){lx=x;relief=spread;}
-        }
-      }
-      const h = seededHash(lx * 0.43);
-      if (this.stageId === 'countryside') {
-        this.props.push({
-          x: lx,
-          y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: relief < .48 ? 'teahouse' : 'guardrail',
-          scale: 0.95 + h * 0.16,
-          label: h > 0.42 ? 'قهوه‌خانه' : undefined,
-        });
-      } else if (this.stageId === 'desert') {
-        this.props.push({
-          x: lx,
-          y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: 'rock',
-          scale: 0.92 + h * 0.22,
-        });
-      } else if (this.stageId === 'tehran') {
-        this.props.push({
-          x: lx,
-          y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: h > 0.68 ? 'highway_sign' : 'streetlamp',
-          scale: 1,
-          label: h > 0.68 ? stage.signLabel : undefined,
-        });
-      } else if (this.stageId === 'forest') {
-        this.props.push({
-          x: lx,
-          y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: relief < .48 ? 'cabin' : 'tree',
-          scale: 0.95 + h * 0.16,
-          label: h <= 0.45 ? stage.signLabel : undefined,
-        });
-      }
-      this.nextLandmarkX += 46 + seededHash(lx * 1.19) * 26;
-    }
-
-    // Spawn decorative foreground/midground grounded stage props
-    while (this.nextPropX < this.nextGenerateX - 4) {
-      const px = this.nextPropX;
-      if (px>9 && !this.props.some(p=>Math.abs(p.x-px)<(p.kind==='cabin'||p.kind==='teahouse'?4.8:2.6))) {
-        const h = seededHash(px * 0.91);
-        let kind: TerrainProp['kind'];
-        if (this.stageId === 'countryside') {
-          kind = h > 0.66 ? 'guardrail' : h > 0.32 ? 'tree' : 'bush';
-        } else if (this.stageId === 'desert') {
-          kind = 'rock';
-        } else if (this.stageId === 'tehran') {
-          kind = h > 0.44 ? 'streetlamp' : 'guardrail';
-        } else if (this.stageId === 'forest') {
-          kind = h > 0.38 ? 'tree' : 'fern';
-        } else {
-          kind = h > 0.45 ? 'crater' : 'rock';
-        }
-        this.props.push({
-          x: px,
-          y: evaluateArcadeTerrainY(this.stageId, px),
-          kind,
-          scale: 0.78 + seededHash(px * 2.1) * 0.52,
-        });
-      }
-      this.nextPropX += this.stageId === 'tehran' ? 11 + seededHash(px * 0.53) * 6 : 4.6 + seededHash(px * 0.53) * 5.8;
     }
 
     return added;

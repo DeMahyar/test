@@ -49,12 +49,13 @@ interface Props {
   onSelectBike: (id: PlayableBikeId) => void;
   onBuyBike: (id: PlayableBikeId) => boolean;
   onBuyUpgrade: (id: PlayableBikeId, key: UpgradeKey) => void;
-  onStartRun: () => void;
+  onStartRun: (race:boolean) => void;
   onRedeem: () => void;
   onToggleSound: () => void;
 }
 const pictures = ["/cross-lite.webp", "/beast-lite.webp", "/sport-lite.webp"];
 const titles = {
+  mode: "انتخاب حالت بازی",
   stage: "انتخاب مسیر",
   bikes: "موتورهای من",
   up: "ارتقای موتور",
@@ -88,17 +89,16 @@ export function GarageMenu(p: Props) {
   const start = useRef(0);
   const id = ids[index],
     bike = SHOWCASE_BIKES[id],
-    owned = id !== "suzuki1000" && d.ownedBikes[id];
+    owned = d.ownedBikes[id];
   const stage = STAGES[d.selectedStage];
   function view(i: number) {
     const next = (i + ids.length) % ids.length;
     setIndex(next);
     const b = ids[next];
-    if (b !== "suzuki1000" && d.ownedBikes[b]) p.onSelectBike(b);
+    if (d.ownedBikes[b]) p.onSelectBike(b);
   }
   function play() {
-    if (owned) p.onStartRun();
-    else if (id === "suzuki1000") notify("این موتور به‌زودی اضافه می‌شه");
+    if (owned) open("mode");
     else if (d.coins < bike.price) notify("برای خرید این موتور سکه کافی نداری");
     else p.onBuyBike(id);
   }
@@ -271,6 +271,10 @@ export function GarageMenu(p: Props) {
               </span>
             </header>
             <div className="sheet">
+              {panel === 'mode' && <>
+                <button className="row" onClick={()=>p.onStartRun(false)}><Bike size={38}/><span>معمولی<small>تک‌نفره و بدون خط پایان • رکوردت رو بشکن</small></span><ChevronLeft/></button>
+                <button className="row" onClick={()=>p.onStartRun(true)}><Flag size={38}/><span>مسابقه‌ای<small>۳ رقیب • ۲۴۰ متر تا خط پایان</small></span><ChevronLeft/></button>
+              </>}
               {panel === "up" && (
                 <div className="tunePhoto">
                   <img src={pictures[index]} alt={name(id)} />
@@ -347,9 +351,7 @@ export function GarageMenu(p: Props) {
                       {name(v)}
                       <small>{SHOWCASE_BIKES[v].subtitle}</small>
                     </span>
-                    {v === "suzuki1000" ? (
-                      <LockKeyhole />
-                    ) : d.ownedBikes[v] ? (
+                    {d.ownedBikes[v] ? (
                       d.selectedBikeId === v ? (
                         <Check />
                       ) : (
@@ -364,9 +366,7 @@ export function GarageMenu(p: Props) {
                   </button>
                 ))}
               {panel === "up" &&
-                (id === "suzuki1000" ? (
-                  <p>ارتقای این موتور هنوز فعال نیست.</p>
-                ) : (
+                (
                   <>
                     <h3>
                       <Gauge />
@@ -426,7 +426,7 @@ export function GarageMenu(p: Props) {
                       })
                     )}
                   </>
-                ))}
+                )}
               {panel === "settings" && (
                 <>
                   <button className="row" onClick={p.onToggleSound}>
