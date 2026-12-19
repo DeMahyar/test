@@ -1,3 +1,4 @@
+import {VolumeX, Volume2, RotateCcw, House, Pause} from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotorcycleWorld } from '../physics/motorcycleWorld';
 import { STAGES, type StageId } from '../physics/stages';
@@ -364,6 +365,13 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     let accumulator = 0;
     let smoothedAngleDeg = -90;
     const FIXED_DT = 1 / 60;
+    const quality=localStorage.getItem('jm-quality') || 'auto';
+    const still=localStorage.getItem('jm-still')==='true'||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const nativeScale=window.devicePixelRatio || 1;
+    const ceiling=Math.min(nativeScale,1.5);
+    let renderScale=quality==='hd'?Math.min(nativeScale,2):quality==='fast'?Math.min(nativeScale,1):ceiling;
+    let compression=0, springSpeed=0;
+    let samples=0, slowFrames=0, stableWindows=0, rush=0;
 
     // Zero-allocation developer profiling ring buffer (no visible UI)
     const PERF_CAP = 360;
@@ -673,6 +681,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           } else if (ev.type === 'landing') {
             const intensity = ev.intensity ?? 0.4;
             audio.playLandingThud(intensity);
+            if(!still) springSpeed=Math.min(3.8,springSpeed+intensity*4.2);
             traumaRef.current = Math.min(0.72, traumaRef.current + intensity * LANDING_TRAUMA_SCALE);
             const count = Math.round(5 + intensity * 8);
             for (let k = 0; k < count; k++) {
@@ -782,10 +791,19 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           chassisY: snapNow.chassisPos.y,
           torsoX: snapNow.torsoPos.x,
           torsoY: snapNow.torsoPos.y,
-          trauma: traumaRef.current,
+          trauma: still?0:traumaRef.current,
           cfg: layoutMetricsRef.current.camera,
         });
         traumaRef.current = camStep.nextTrauma;
+        // Analytic damped spring: the rider absorbs the landing independently of frame rate.
+        const dt=rawDt*timeScale;
+        const c=Math.cos(19*dt), sn=Math.sin(19*dt), decay=Math.exp(-10*dt);
+        const p=(springSpeed+10*compression)/19;
+        const nextCompression=decay*(compression*c+p*sn);
+        springSpeed=decay*19*(p*c-compression*sn)-10*nextCompression;
+        compression=nextCompression;
+        const targetRush=still||snapNow.crashed?0:Math.min(1,Math.max(0,(telNow.speedKmh-45)/45));
+        rush+=(targetRush-rush)*(1-Math.exp(-6*rawDt));
 
         if (!runEndedRef.current) {
           const triggerFromCrash =
@@ -813,10 +831,19 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         paintHudRefs(telNow, now);
       }
 
-      // Balanced crisp DPR cap (1.5x) cuts Android fill-rate load ~44% for steadier 60 FPS
+      // Hysteresis prevents repeated canvas resets around the frame budget.
+      if(quality==='auto'&&!isPaused){
+        if(frameIntervalMs>23)slowFrames++;
+        if(++samples===90){
+          stableWindows=slowFrames<4?stableWindows+1:0;
+          if(slowFrames>24)renderScale=Math.max(Math.min(.8,ceiling),renderScale-.25);
+          else if(stableWindows>=4){renderScale=Math.min(ceiling,renderScale+.25);stableWindows=0}
+          samples=slowFrames=0;
+        }
+      }
       const viewW = viewportSizeRef.current.width;
       const viewH = viewportSizeRef.current.height;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = renderScale;
       const targetW = Math.max(1, Math.round(viewW * dpr));
       const targetH = Math.max(1, Math.round(viewH * dpr));
       const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;
@@ -854,8 +881,19 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           bestGroundY,
           elapsedSec,
           customSprites,
-          bikeIdRef.current
+          bikeIdRef.current,
+          still?0:Math.min(.115,compression)+.034*rush+.009*Math.sin(elapsedSec*3.4)
         );
+        if(rush>.025){
+          ctx.globalAlpha=rush*.42;
+          ctx.fillStyle='#fffae3';
+          for(let i=0;i<24;i++){
+            const phase=(elapsedSec*(1.3+i%4*.17)+i*.618)%1;
+            const x=(i%2?1-phase*.23:.23-phase*.23)*viewW;
+            const y=(.14+((i*47)%71)/100)*viewH;
+            ctx.fillRect(x,y,viewW*(.025+.054*rush)*(i%2?1:-1),1+i%3*.36);
+          }
+        }
         ctx.restore();
         renderDurationMs = performance.now() - rendT0;
 
@@ -1063,25 +1101,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
               className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              {soundMuted && uiSprites.btnSoundMuted ? (
-                <img
-                  src={uiSprites.btnSoundMuted.url}
-                  alt=""
-                  draggable={false}
-                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-                />
-              ) : !soundMuted && uiSprites.btnSoundOn ? (
-                <img
-                  src={uiSprites.btnSoundOn.url}
-                  alt=""
-                  draggable={false}
-                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-                />
-              ) : (
-                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
-                  {APP_STRINGS.hud.soundShort}
-                </span>
-              )}
+              {soundMuted?<VolumeX/>:<Volume2/>}
             </button>
 
             <button
@@ -1094,18 +1114,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
               className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              {uiSprites.btnRestart ? (
-                <img
-                  src={uiSprites.btnRestart.url}
-                  alt=""
-                  draggable={false}
-                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-                />
-              ) : (
-                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
-                  {APP_STRINGS.hud.restartShort}
-                </span>
-              )}
+              <RotateCcw/>
             </button>
 
             <button
@@ -1118,18 +1127,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
               className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A938]"
             >
-              {uiSprites.btnHome ? (
-                <img
-                  src={uiSprites.btnHome.url}
-                  alt=""
-                  draggable={false}
-                  className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
-                />
-              ) : (
-                <span className="gameplay-hud-pill w-full h-full rounded-xl flex items-center justify-center text-[10px] font-bold text-[#FFF7E6]">
-                  {APP_STRINGS.hud.garageShort}
-                </span>
-              )}
+              <House/>
             </button>
 
             <button
@@ -1142,18 +1140,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
               style={{ width: `${hud.actionBtnSize}px`, height: `${hud.actionBtnSize}px` }}
               className="flex items-center justify-center rounded-xl cursor-pointer transition-opacity hover:opacity-95 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF7E6]"
             >
-              {uiSprites.btnPause ? (
-                <img
-                  src={uiSprites.btnPause.url}
-                  alt=""
-                  draggable={false}
-                  className="w-full h-full object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
-                />
-              ) : (
-                <span className="w-full h-full rounded-xl bg-[#E8A938] border border-[#FFF7E6]/60 flex items-center justify-center text-[10px] font-black text-[#1C1815]">
-                  {APP_STRINGS.hud.pauseShort}
-                </span>
-              )}
+              <Pause fill="currentColor"/>
             </button>
           </div>
         </div>

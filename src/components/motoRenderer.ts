@@ -339,76 +339,24 @@ function getStageSoilPattern(
   octx.fillStyle = stage.soilColor;
   octx.fillRect(0, 0, tilePx, tilePx);
 
-  // Subtle horizontal sedimentary / rocky strata lines + surface aggregate grains
-  if (stageId === 'desert') {
-    octx.fillStyle = 'rgba(235, 178, 92, 0.22)';
-    octx.fillRect(0, 38, tilePx, 26);
-    octx.fillRect(0, 148, tilePx, 32);
-    octx.fillStyle = 'rgba(110, 62, 22, 0.16)';
-    octx.fillRect(0, 96, tilePx, 14);
-  } else if (stageId === 'countryside') {
-    octx.fillStyle = 'rgba(130, 122, 114, 0.26)';
-    octx.fillRect(0, 28, tilePx, 32);
-    octx.fillRect(0, 134, tilePx, 28);
-    octx.fillStyle = 'rgba(72, 56, 42, 0.22)';
-    octx.fillRect(0, 88, tilePx, 16);
-  } else if (stageId === 'tehran') {
-    // Subsurface concrete utility bands, aggregate bed & pipe silhouette
-    octx.fillStyle = 'rgba(28, 26, 28, 0.28)';
-    octx.fillRect(0, 74, tilePx, 22);
-    octx.fillStyle = 'rgba(148, 163, 184, 0.26)';
-    octx.fillRect(0, 178, tilePx, 14);
-    octx.fillStyle = 'rgba(84, 92, 102, 0.20)';
-    octx.fillRect(0, 22, tilePx, 18);
-  } else if (stageId === 'forest') {
-    octx.fillStyle = 'rgba(48, 36, 24, 0.26)';
-    octx.fillRect(0, 44, tilePx, 24);
-    octx.fillRect(0, 162, tilePx, 28);
-  }
-
-  // Seamless organic earth rocks / pebbles across tile boundaries
-  const cell = 1.85;
-  octx.fillStyle = stage.soilPebbleColor;
-  octx.beginPath();
-  for (let ix = 0; ix < 3; ix++) {
-    for (let iy = 0; iy < 3; iy++) {
-      const gx = ix * cell;
-      const gy = iy * cell;
-      const hash = Math.sin((ix + 1) * 12.9898 + (iy + 1) * 78.233) * 43758.5453;
-      const frac = hash - Math.floor(hash);
-      const px = ((gx + (frac - 0.5) * 0.72 + tileMeters) % tileMeters) * scalePxPerM;
-      const py =
-        ((gy + (hash * 1.7 - Math.floor(hash * 1.7) - 0.5) * 0.72 + tileMeters) % tileMeters) *
-        scalePxPerM;
-      const rad = (0.24 + frac * 0.26) * scalePxPerM;
-      for (const ox of [-tilePx, 0, tilePx]) {
-        for (const oy of [-tilePx, 0, tilePx]) {
-          const cx = px + ox;
-          const cy = py + oy;
-          if (cx + rad < 0 || cx - rad > tilePx || cy + rad < 0 || cy - rad > tilePx) continue;
-          octx.moveTo(cx + rad, cy);
-          octx.ellipse(cx, cy, rad * 1.18, rad * 0.78, (frac - 0.5) * 0.4, 0, Math.PI * 2);
-        }
-      }
+  // Bake angular shale fragments once; wrap across the edges of the tile.
+  let seed = 71;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 620; i++) {
+    const x = random()*tilePx, y = random()*tilePx;
+    const r = (.012 + random()**3 * (i<65 ? .46 : .095))*scalePxPerM;
+    const tone = random();
+    for (const dx of [-tilePx,0,tilePx]) for (const dy of [-tilePx,0,tilePx]) {
+      const cx=x+dx,cy=y+dy;
+      if(cx+r<0||cx-r>tilePx||cy+r<0||cy-r>tilePx) continue;
+      octx.fillStyle=tone>.77?'#ffd59b21':stage.soilPebbleColor;
+      octx.beginPath();octx.moveTo(cx-r,cy);octx.lineTo(cx-r*.55,cy+r*.51);
+      octx.lineTo(cx+r*.79,cy+r*.3);octx.lineTo(cx+r,cy-r*.18);
+      octx.lineTo(cx-r*.42,cy-r*.46);octx.fill();
+      if(r>6){octx.fillStyle='#160f2366';octx.beginPath();octx.moveTo(cx-r,cy);
+        octx.lineTo(cx+r,cy-r*.18);octx.lineTo(cx-r*.42,cy-r*.46);octx.fill()}
     }
   }
-  octx.fill();
-
-  // Secondary mineral highlights / roots
-  octx.fillStyle = stageId === 'forest' ? 'rgba(145, 108, 72, 0.14)' : 'rgba(255, 255, 255, 0.06)';
-  octx.beginPath();
-  for (let ix = 0; ix < 2; ix++) {
-    for (let iy = 0; iy < 2; iy++) {
-      const h = Math.sin((ix + 3) * 45.1 + (iy + 5) * 91.7) * 19381.4;
-      const f = h - Math.floor(h);
-      const px = ((ix * 2.775 + f * 1.8) % tileMeters) * scalePxPerM;
-      const py = ((iy * 2.775 + ((f * 3.7) % 1) * 1.8) % tileMeters) * scalePxPerM;
-      const rad = (0.10 + f * 0.10) * scalePxPerM;
-      octx.moveTo(px + rad, py);
-      octx.arc(px, py, rad, 0, Math.PI * 2);
-    }
-  }
-  octx.fill();
 
   const pattern = ctx.createPattern(off, 'repeat');
   if (pattern && typeof DOMMatrix !== 'undefined') {
@@ -607,6 +555,16 @@ function drawWheelFallback(
   ctx.restore();
 }
 
+let panorama: HTMLImageElement | undefined;
+let panoramaId: StageId | undefined;
+export function loadPanorama(id:StageId){
+  if(id===panoramaId||id==='moon'||typeof Image==='undefined') return;
+  panoramaId=id;
+  panorama=new Image();
+  panorama.src=id==='tehran'?'/sunset.jpg':`/${id}.jpg`;
+  void panorama.decode().catch(()=>{});
+}
+
 function drawParallaxBackground(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -616,6 +574,27 @@ function drawParallaxBackground(
   timeSec: number
 ): void {
   const stage = STAGES[stageId];
+
+  loadPanorama(stageId);
+  if(panoramaId===stageId && panorama?.complete && panorama.naturalWidth){
+    const h = height*(stageId==='tehran'?1.04:.81);
+    const w = Math.max(width,h*panorama.naturalWidth/panorama.naturalHeight);
+    const top = -height*.052 + Math.tanh(camera.y*.075)*height*.048;
+    const shift = camera.x * height*.009;
+    const first = Math.floor(shift/w);
+    ctx.fillStyle=stage.midHillColor;
+    ctx.fillRect(0,top+h-1,width,height);
+    for(let n=first;n<=first+1;n++){
+      ctx.save();
+      ctx.translate(n*w-shift+(n%2?w:0),top);
+      if(n%2)ctx.scale(-1,1);
+      ctx.drawImage(panorama,0,0,w+1,h);
+      ctx.restore();
+    }
+    ctx.fillStyle='rgba(255,244,221,.12)';
+    ctx.fillRect(0,0,width,height);
+    return;
+  }
 
   // 1. Pre-rendered cached Sky Gradient + Sun Halo (1 GPU blit per frame)
   const skyCache = getSkyBackdropCanvas(stageId, width, height);
@@ -1767,7 +1746,8 @@ export function renderMotorcycleScene(
   bestGroundY: number,
   timeSec: number,
   sprites: CustomMotoSpriteBundle = getSharedCustomMotoSprites(),
-  bikeId: PlayableBikeId = 'cross125'
+  bikeId: PlayableBikeId = 'cross125',
+  compression = 0
 ): void {
   const stage = STAGES[snap.stageId] ?? STAGES.countryside;
 
@@ -1828,6 +1808,16 @@ export function renderMotorcycleScene(
       ctx.fillStyle = soilPat.pattern ?? stage.soilColor;
       ctx.fill();
 
+      const depth = ctx.createLinearGradient(0,camera.y,0,camera.y-height*.48/camera.zoom);
+      depth.addColorStop(0,'rgba(30,19,34,.18)');
+      depth.addColorStop(1,'rgba(14,12,25,.89)');
+      ctx.fillStyle=depth;
+      ctx.fill();
+      if(snap.stageId==='forest'||snap.stageId==='countryside'){
+        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.3,'#243a2d',.3);
+        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.25,'#799939',.19);
+        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.24,'#b7ce57',.06);
+      }
       // Subtle subsurface shadow band, embankment ballast & top roadbed layering
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -2174,7 +2164,8 @@ export function renderMotorcycleScene(
     if (!snap.crashed) {
       ctx.save();
       ctx.translate(bm.hipLocalX, -bm.hipLocalY);
-      ctx.rotate(bm.restPitchRad + snap.riderVisualLeanRad);
+      ctx.rotate(bm.restPitchRad + snap.riderVisualLeanRad + compression*.43);
+      ctx.scale(1 + compression*.12,1-compression);
       ctx.drawImage(
         sprites.riderCanvas!,
         bm.riderDrawX,

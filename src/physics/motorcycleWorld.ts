@@ -271,7 +271,6 @@ export class MotorcycleWorld {
   private cumulativeAirAngle = 0;
   private lastChassisAngle = 0;
   private wasGrounded = true;
-  private prevVelY = 0;
   private smoothRpm = 0.12;
   private lastThrottleActive = false;
   private riderVisualLeanRad = 0;
@@ -589,7 +588,6 @@ export class MotorcycleWorld {
     this.cumulativeAirAngle = 0;
     this.lastChassisAngle = 0;
     this.wasGrounded = dropHeightM <= 0.15;
-    this.prevVelY = 0;
     this.smoothRpm = 0.12;
     this.lastThrottleActive = false;
     this.riderVisualLeanRad = 0;
@@ -1853,7 +1851,6 @@ export class MotorcycleWorld {
 
     this.wasGrounded = postAnyGrounded;
     this.lastChassisAngle = chassisAngle;
-    this.prevVelY = prevVy;
 
     // 9. Collectibles Collision (Coins & Red Fuel Canisters)
     this.checkCollectibles();
