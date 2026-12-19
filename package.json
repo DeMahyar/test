@@ -9,6 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "@fontsource-variable/vazirmatn": "^5.3.1",
     "clsx": "2.1.1",
