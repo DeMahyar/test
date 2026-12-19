@@ -343,6 +343,7 @@ export function buildArcadePhysicsConfig(
 }
 
 export interface SaveGameData {
+  referralUsed?: boolean;
   coins: number;
   upgradeTokens: number;
   selectedStage: PlayableStageId;
@@ -618,6 +619,7 @@ export function loadSaveData(): SaveGameData {
         forest: Math.max(0, Math.floor(parsed.bestDistance?.forest ?? 0)),
         moon: 0,
       },
+      referralUsed: parsed.referralUsed === true,
       soundMuted: Boolean(parsed.soundMuted),
     };
   } catch {

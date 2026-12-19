@@ -36,16 +36,16 @@ const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, 'public/assets/baked');
 
 const SOURCE_FILES = {
-  motorcycle: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_48PM_4df85f01.jpg'),
-  motorcycle2: path.join(ROOT, 'public/assets/aistudio/Custom_dirt_bike_motorcycle_profile_11493400_f8e017fc.jpg'),
-  combinedRef: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_45PM_8658cb1c.jpg'),
-  rider: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_9_41PM_98317c74.jpg'),
-  tehranBg: path.join(ROOT, 'public/assets/aistudio/new_4ef81f51.jpg'),
-  topHud: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_10_19PM_6f67e0f1.jpg'),
-  garageUi: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_10_21PM_26281078.jpg'),
-  gasPedal: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_10_23PM_98826c5d.jpg'),
-  brakePedal: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_10_24PM_56ecea64.jpg'),
-  speedometer: path.join(ROOT, 'public/assets/aistudio/Generated_Image_December_01__2026_-_10_26PM_7664f335.jpg'),
+  motorcycle: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_9_48PM_4df85f01.jpg'),
+  motorcycle2: path.join(ROOT, 'artwork/aistudio/Custom_dirt_bike_motorcycle_profile_11493400_f8e017fc.jpg'),
+  combinedRef: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_9_45PM_8658cb1c.jpg'),
+  rider: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_9_41PM_98317c74.jpg'),
+  tehranBg: path.join(ROOT, 'artwork/aistudio/new_4ef81f51.jpg'),
+  topHud: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_10_19PM_6f67e0f1.jpg'),
+  garageUi: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_10_21PM_26281078.jpg'),
+  gasPedal: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_10_23PM_98826c5d.jpg'),
+  brakePedal: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_10_24PM_56ecea64.jpg'),
+  speedometer: path.join(ROOT, 'artwork/aistudio/Generated_Image_December_01__2026_-_10_26PM_7664f335.jpg'),
 };
 
 const JAMSHID_PARTS_DIR = path.join(ROOT, 'public/Jamshid_Character_Assets');

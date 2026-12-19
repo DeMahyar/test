@@ -188,6 +188,7 @@ export class MotorcycleWorld {
   private pelvis!: planck.Body;
   private torso!: planck.Body;
   private head!: planck.Body;
+  private readonly limbLengths = new WeakMap<planck.Body, number>();
   private ragdollBodies: {
     upperArm: planck.Body;
     forearm: planck.Body;
@@ -1151,6 +1152,7 @@ export class MotorcycleWorld {
         filterGroupIndex: BIKE_GROUP_INDEX,
         userData: { tag: 'ragdoll' },
       });
+      this.limbLengths.set(body, Math.hypot(end.x-start.x,end.y-start.y));
       this.setBodyMass(body, mass, planck.Vec2(0, 0), (mass * len * len) / 11);
       return body;
     };
@@ -1607,7 +1609,7 @@ export class MotorcycleWorld {
     this.world.step(
       safeDt,
       this.tuning.velocityIterations,
-      this.tuning.positionIterations
+      this.tuning.positionIterations + (this.crashed ? 4 : 0)
     );
     this.enforceFrontWheelConstraint();
 
@@ -1671,7 +1673,7 @@ export class MotorcycleWorld {
           ]
         : [this.pelvis, this.torso, this.head];
 
-      const maxLimbOmega = dampScale > 1.8 ? 5.5 : 10.5;
+      const maxLimbOmega = Math.max(3.5, 9.5 / Math.sqrt(Math.max(1,dampScale)));
       for (let i = 0; i < allRagBodies.length; i++) {
         const b = allRagBodies[i];
         b.setAngularDamping(0.9 * dampScale);
@@ -2277,6 +2279,7 @@ export class MotorcycleWorld {
     let ragdollLimbs: RenderSnapshot['ragdollLimbs'];
     if (this.crashed && this.ragdollBodies) {
       const readLimb = (body: planck.Body, len: number): RagdollLimbTransform => {
+        len=this.limbLengths.get(body) ?? len;
         const half = len * 0.5;
         const p = body.getPosition();
         const a = body.getAngle();
@@ -2369,6 +2372,7 @@ export class MotorcycleWorld {
       return { x: p.x, y: p.y, angle: b.getAngle() };
     };
     const readLimb = (b: planck.Body, len: number): LimbPose2D => {
+      len=this.limbLengths.get(b) ?? len;
       const p = b.getPosition();
       const a = b.getAngle();
       const half = len * 0.5;

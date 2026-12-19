@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { downloadSingleFile } from '../utils/zipExport';
 
 const PREVIEW_SHEET_URL = '/Jamshid_Character_Assets/Preview/jamshid_parts_preview.png';
-const REFERENCE_IMAGE_URL = '/assets/aistudio/file_00000000b3bc820eaa1c555e7b379a95_bc079a07.png';
+const REFERENCE_IMAGE_URL = new URL('../../artwork/aistudio/file_00000000b3bc820eaa1c555e7b379a95_bc079a07.png', import.meta.url).href;
 
 export function PreviewSheetView() {
   const [downloading, setDownloading] = useState(false);

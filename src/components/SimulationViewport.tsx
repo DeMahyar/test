@@ -882,7 +882,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           elapsedSec,
           customSprites,
           bikeIdRef.current,
-          still?0:Math.min(.115,compression)+.034*rush+.009*Math.sin(elapsedSec*3.4)
+          still?0:Math.min(.115,compression)+.034*rush+.009*Math.sin(elapsedSec*3.4),
+          still
         );
         if(rush>.025){
           ctx.globalAlpha=rush*.42;

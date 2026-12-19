@@ -40,7 +40,6 @@ import {
 
 type GameScreenState = "PLAYING" | "GARAGE" | "PAUSED" | "GAME_OVER";
 
-const SPLASH_DURATION_MS = 240;
 import { loadPanorama } from "./motoRenderer";
 
 function checkIsAutostart(): boolean {
@@ -57,7 +56,6 @@ export function PlayableGameView() {
   const assetManager = useMemo(() => getSharedAssetManager(), []);
   const audioManager = useMemo(() => getSharedAudioManager(), []);
   const dialogueManager = useMemo(() => getSharedDialogueManager(), []);
-  const isAutostart = useMemo(() => checkIsAutostart(), []);
 
   const [saveData, setSaveData] = useState<SaveGameData>(() => loadSaveData());
   const [screen, setScreen] = useState<GameScreenState>(getInitialScreen);
@@ -66,17 +64,9 @@ export function PlayableGameView() {
   const [resetSignal, setResetSignal] = useState(0);
   const [lastResult, setLastResult] = useState<RunResultSummary | null>(null);
 
-  const [showSplash, setShowSplash] = useState<boolean>(() => !isAutostart);
-  const [splashVisualProgress, setSplashVisualProgress] = useState<number>(
-    () => (isAutostart ? 1 : 0.14),
-  );
-  const [splashMinElapsed, setSplashMinElapsed] = useState<boolean>(
-    () => isAutostart,
-  );
-
   const activeScene: SceneId = screen === "GARAGE" ? "garage" : "gameplay";
-  const [sceneReady, setSceneReady] = useState<boolean>(() =>
-    assetManager.isSceneReady(activeScene),
+  const [sceneReady, setSceneReady] = useState<boolean>(
+    () => activeScene === "garage" || assetManager.isSceneReady(activeScene),
   );
   const [loadProgress, setLoadProgress] = useState<number>(
     () =>
@@ -86,30 +76,9 @@ export function PlayableGameView() {
   );
 
   useEffect(() => {
-    loadPanorama(saveData.selectedStage);
+    const t = setTimeout(() => loadPanorama(saveData.selectedStage), 350);
+    return () => clearTimeout(t);
   }, [saveData.selectedStage]);
-
-  // Smooth startup loading progress without 60fps React re-render overhead
-  useEffect(() => {
-    if (!showSplash) return;
-    const rafTick = window.requestAnimationFrame(() => {
-      setSplashVisualProgress(1);
-    });
-    const minTimer = window.setTimeout(() => {
-      setSplashMinElapsed(true);
-    }, SPLASH_DURATION_MS);
-
-    return () => {
-      window.cancelAnimationFrame(rafTick);
-      window.clearTimeout(minTimer);
-    };
-  }, [showSplash]);
-
-  useEffect(() => {
-    if (showSplash && splashMinElapsed && sceneReady) {
-      setShowSplash(false);
-    }
-  }, [showSplash, splashMinElapsed, sceneReady]);
 
   // Sync Global Mute & Music Scene with singleton GameAudioManager
   useEffect(() => {
@@ -117,7 +86,7 @@ export function PlayableGameView() {
   }, [audioManager, saveData.soundMuted]);
 
   useEffect(() => {
-    if (showSplash || !sceneReady || screen === "GARAGE") {
+    if (!sceneReady || screen === "GARAGE") {
       audioManager.setMusicScene("menu");
     } else if (screen === "PLAYING") {
       audioManager.setMusicScene("gameplay");
@@ -126,13 +95,12 @@ export function PlayableGameView() {
     } else {
       audioManager.setMusicScene("gameover");
     }
-  }, [audioManager, screen, showSplash, sceneReady]);
+  }, [audioManager, screen, sceneReady]);
 
   // Mirror state machine to document.body.dataset.state for predictable accessibility & testing
   useEffect(() => {
-    const stateLabel = showSplash
-      ? "splash"
-      : screen === "GARAGE"
+    const stateLabel =
+      screen === "GARAGE"
         ? "title"
         : screen === "PLAYING"
           ? "playing"
@@ -140,14 +108,18 @@ export function PlayableGameView() {
             ? "paused"
             : "gameover";
     document.body.dataset.state = stateLabel;
-  }, [screen, showSplash]);
+  }, [screen]);
 
   // Scene Readiness Gate: guarantees all critical assets for the active scene are
   // fetched, decoded, and GPU-bitmap-ready BEFORE the scene renders visibly.
   useEffect(() => {
+    if (activeScene === "garage") {
+      setSceneReady(true);
+      assetManager.preloadGroupInBackground("gameplayCritical", 450);
+      return;
+    }
     let cancelled = false;
-    const targetGroup =
-      activeScene === "garage" ? "garageCritical" : "gameplayCritical";
+    const targetGroup = "gameplayCritical";
 
     if (assetManager.isSceneReady(activeScene)) {
       setSceneReady(true);
@@ -168,13 +140,7 @@ export function PlayableGameView() {
         if (cancelled) return;
         setLoadProgress(1);
         setSceneReady(true);
-        if (activeScene === "gameplay") {
-          assetManager.preloadGroupInBackground("gameplaySecondary", 100);
-          assetManager.preloadGroupInBackground("garageCritical", 450);
-        } else {
-          assetManager.preloadGroupInBackground("gameplayCritical", 120);
-          assetManager.preloadGroupInBackground("gameplaySecondary", 400);
-        }
+        assetManager.preloadGroupInBackground("gameplaySecondary", 100);
       })
       .catch(() => {
         if (!cancelled) {
@@ -295,6 +261,7 @@ export function PlayableGameView() {
   }, [audioManager]);
 
   const handleStartRun = useCallback(() => {
+    setSceneReady(assetManager.isSceneReady("gameplay"));
     setLastResult(null);
     setScreen("PLAYING");
     setResetSignal((n) => n + 1);
@@ -349,6 +316,7 @@ export function PlayableGameView() {
   const openGarage = useCallback(
     (tab: GarageViewTab = "garage") => {
       audioManager.playMenuTransition();
+      setSceneReady(true);
       setGarageInitialTab(tab);
       setScreen("GARAGE");
     },
@@ -371,6 +339,10 @@ export function PlayableGameView() {
   useEffect(() => {
     const win = window as unknown as { __onJamshidBackPress?: () => boolean };
     win.__onJamshidBackPress = () => {
+      if (screen === "GARAGE" && document.querySelector(".pit .page")) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        return true;
+      }
       if (screen === "PLAYING") {
         setScreen("PAUSED");
         return true;
@@ -386,15 +358,10 @@ export function PlayableGameView() {
     };
   }, [screen, openGarage]);
 
-  const isViewportPaused = screen !== "PLAYING" || !sceneReady || showSplash;
+  const isViewportPaused = screen !== "PLAYING" || !sceneReady;
   const combinedSplashPct = Math.min(
     100,
-    Math.max(
-      12,
-      Math.round(
-        Math.min(splashVisualProgress, Math.max(0.25, loadProgress)) * 100,
-      ),
-    ),
+    Math.max(12, Math.round(Math.max(0.08, loadProgress) * 100)),
   );
 
   const gameOverStuntScore = lastResult
@@ -410,16 +377,16 @@ export function PlayableGameView() {
     <div
       dir="ltr"
       data-testid="playable-game-root"
-      data-game-screen={showSplash ? "SPLASH" : screen}
+      data-game-screen={screen}
       data-scene-ready={String(sceneReady)}
       data-selected-bike={saveData.selectedBikeId}
       className="relative flex-none flex flex-col w-full h-full overflow-hidden bg-[#14120F]"
     >
-      {showSplash || !sceneReady ? (
+      {!sceneReady ? (
         <div
           dir="rtl"
           className="loadScreen"
-          data-testid={showSplash ? "splash-screen" : "scene-readiness-gate"}
+          data-testid={"scene-readiness-gate"}
         >
           <h1 className="mark">
             <span>جمشید</span> <b>موتوری</b>
@@ -432,6 +399,13 @@ export function PlayableGameView() {
       ) : screen === "GARAGE" ? (
         <GarageMenu
           saveData={saveData}
+          onRedeem={() =>
+            setSaveData((prev) =>
+              prev.referralUsed
+                ? prev
+                : { ...prev, referralUsed: true, coins: prev.coins + 1000000 },
+            )
+          }
           initialTab={garageInitialTab}
           onSelectStage={handleSelectStage}
           onUnlockStage={handleUnlockStage}

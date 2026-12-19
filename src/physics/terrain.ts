@@ -51,7 +51,7 @@ function seededHash(n: number): number {
  * Evaluates endless escalating arcade terrain height Y (meters, Box2D Y-up) at world X.
  * - Gentle rolling hills for the first 150m so early runs feel welcoming and fast.
  * - Progressively ramps up hill steepness, sharper crests, bumps, and blind drops beyond 150m.
- * - Preserves countryside and desert curves identically.
+ * - Profiles have unique crest spacing, grade and roughness by region.
  */
 export function evaluateArcadeTerrainY(stageId: StageId, x: number): number {
   if (x <= -16) {
@@ -72,34 +72,30 @@ export function evaluateArcadeTerrainY(stageId: StageId, x: number): number {
   const amp = stage.hillScale * (0.82 + 0.55 * difficulty);
   const rough = stage.roughnessScale * smoothstep(90, 260, x) * (0.4 + 0.45 * difficulty);
 
-  // Stage-specific phase offsets (countryside=0 and desert=2.4 preserved bit-for-bit)
-  const phase =
-    stageId === 'countryside'
-      ? 0
-      : stageId === 'desert'
-        ? 2.4
-        : stageId === 'tehran'
-          ? 1.25
-          : stageId === 'forest'
-            ? 3.65
-            : 4.9;
-
-  // Macro rolling hills (wavelength ~38m and ~75m)
-  const macro1 = Math.sin(dist * 0.088 + phase) * 1.45 * amp;
-  const macro2 = Math.sin(dist * 0.043 + phase * 1.7 + 1.1) * 2.35 * amp;
-
-  // Medium steep climb crests & drops (wavelength ~17m)
-  const medium = Math.sin(dist * 0.19 + phase * 0.6) * 0.72 * amp * smoothstep(25, 140, x);
-
-  // Escalating bumpy chatter & sharp lips after 140m
-  const bumps =
-    (Math.sin(dist * 0.42 + phase) * 0.28 + Math.cos(dist * 0.67 + phase * 1.3) * 0.16) * rough;
-
-  // Gradual uphill trend punctuated by exhilarating downhill plunges
-  const elevationTrend =
-    Math.sin(dist * 0.014 + phase * 0.3) * 5.2 * smoothstep(60, 200, x);
-
-  return introRamp * (macro1 + macro2 + medium + bumps + elevationTrend);
+  // Modulate wavelength gradually to avoid repeating identical hills.
+  const t = dist + 3.6 * Math.sin(dist * .023);
+  const swell = Math.sin(dist * .017) * smoothstep(60, 200, x);
+  const detail = smoothstep(24, 135, x);
+  let grade: number;
+  switch(stageId){
+    case 'countryside': // Long mountain ascents and rounded passes
+      grade = 5.1*swell + amp*(2.25*Math.sin(t*.064) + .94*Math.sin(t*.142)*detail)
+        + rough*.21*Math.sin(t*.37);
+      break;
+    case 'desert': { // Dunes with a gentle windward side and short slip face
+      const phase=t*.146;
+      grade = 1.3*swell + amp*(1.18*Math.sin(phase) - .26*Math.sin(phase*2) + 1.2*Math.sin(t*.051))
+        + rough*.16*Math.sin(dist*.56);
+      break;
+    }
+    case 'tehran': // Viaduct ramps separated by level spans
+      grade = amp*(1.65*Math.cos(t*.078) + 1.35*Math.sin(t*.037) + detail*.57*Math.sin(t*.158));
+      break;
+    default: // Wooded gullies, broken up by roots and short ridges
+      grade = 3.2*swell + amp*(1.45*Math.sin(t*.093) + .76*detail*Math.sin(t*.224))
+        + rough*(.21*Math.cos(t*.46)+.095*Math.sin(t*.73));
+  }
+  return grade*introRamp;
 }
 
 /**
@@ -159,6 +155,11 @@ export class EndlessTerrainStream {
     // Spawn iconic grounded Persian stage entrance road sign right ahead of the start pad
     if (!this.spawnedEntranceSign && this.nextGenerateX > 10) {
       this.spawnedEntranceSign = true;
+      const green = this.stageId==='forest'||this.stageId==='countryside';
+      if(green || this.stageId==='desert'){
+        this.props.push({x:-5.1,y:0,kind:green?'tree':'rock',scale:1.1});
+        this.props.push({x:3.8,y:0,kind:green?'bush':'rock',scale:.65});
+      } else if (this.stageId==='tehran') this.props.push({x:-4.6,y:0,kind:'streetlamp',scale:1});
       const sx = 6.2;
       this.props.push({
         x: sx,
@@ -232,13 +233,24 @@ export class EndlessTerrainStream {
 
     // Spawn iconic grounded regional landmarks every ~48-70m
     while (this.nextLandmarkX < this.nextGenerateX - 6) {
-      const lx = this.nextLandmarkX;
+      let lx = this.nextLandmarkX;
+      // Locate a level building pad across the entire footprint, not just at its centre.
+      let relief = Infinity;
+      if(this.stageId==='forest'||this.stageId==='countryside'){
+        for(let dx=-13;dx<=13;dx+=.5){
+          const x=this.nextLandmarkX+dx;
+          if(Math.abs(x-Math.round(x/100)*100)<4) continue;
+          const heights=[-2,-1,0,1,2].map(off=>evaluateArcadeTerrainY(this.stageId,x+off));
+          const spread=Math.max(...heights)-Math.min(...heights);
+          if(spread<relief){lx=x;relief=spread;}
+        }
+      }
       const h = seededHash(lx * 0.43);
       if (this.stageId === 'countryside') {
         this.props.push({
           x: lx,
           y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: h > 0.42 ? 'teahouse' : 'guardrail',
+          kind: relief < .48 ? 'teahouse' : 'guardrail',
           scale: 0.95 + h * 0.16,
           label: h > 0.42 ? 'قهوه‌خانه' : undefined,
         });
@@ -246,7 +258,7 @@ export class EndlessTerrainStream {
         this.props.push({
           x: lx,
           y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: h > 0.48 ? 'pole' : 'palm',
+          kind: 'rock',
           scale: 0.92 + h * 0.22,
         });
       } else if (this.stageId === 'tehran') {
@@ -261,7 +273,7 @@ export class EndlessTerrainStream {
         this.props.push({
           x: lx,
           y: evaluateArcadeTerrainY(this.stageId, lx),
-          kind: h > 0.45 ? 'cabin' : 'stage_sign',
+          kind: relief < .48 ? 'cabin' : 'tree',
           scale: 0.95 + h * 0.16,
           label: h <= 0.45 ? stage.signLabel : undefined,
         });
@@ -272,17 +284,17 @@ export class EndlessTerrainStream {
     // Spawn decorative foreground/midground grounded stage props
     while (this.nextPropX < this.nextGenerateX - 4) {
       const px = this.nextPropX;
-      if (Math.abs(px) > 4.2 && Math.abs(px - 6.2) > 2.2) {
+      if (px>9 && !this.props.some(p=>Math.abs(p.x-px)<(p.kind==='cabin'||p.kind==='teahouse'?4.8:2.6))) {
         const h = seededHash(px * 0.91);
         let kind: TerrainProp['kind'];
         if (this.stageId === 'countryside') {
           kind = h > 0.66 ? 'guardrail' : h > 0.32 ? 'tree' : 'bush';
         } else if (this.stageId === 'desert') {
-          kind = h > 0.68 ? 'pole' : h > 0.40 ? 'palm' : h > 0.22 ? 'cactus' : 'rock';
+          kind = 'rock';
         } else if (this.stageId === 'tehran') {
           kind = h > 0.44 ? 'streetlamp' : 'guardrail';
         } else if (this.stageId === 'forest') {
-          kind = h > 0.56 ? 'tree' : h > 0.28 ? 'fern' : 'rock';
+          kind = h > 0.38 ? 'tree' : 'fern';
         } else {
           kind = h > 0.45 ? 'crater' : 'rock';
         }
@@ -293,7 +305,7 @@ export class EndlessTerrainStream {
           scale: 0.78 + seededHash(px * 2.1) * 0.52,
         });
       }
-      this.nextPropX += this.stageId === 'tehran' ? 11 + seededHash(px * 0.53) * 6 : 7.5 + seededHash(px * 0.53) * 9.5;
+      this.nextPropX += this.stageId === 'tehran' ? 11 + seededHash(px * 0.53) * 6 : 4.6 + seededHash(px * 0.53) * 5.8;
     }
 
     return added;

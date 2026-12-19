@@ -1,700 +1,3 @@
-.pit {
-  --pad: 3.4vw;
-  --sun: #ffb52b;
-  --night: linear-gradient(160deg, #343447f5, #141522f7 80%);
-  --rim: 1px solid #ffffff45;
-  --shade: inset 0 2px 0 #ffffff17, 0 4px 0 #0c0c16, 0 8px 15px #08091857;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  isolation: isolate;
-  color: white;
-  font: 800 clamp(15px, 1.35vw, 24px)/1.4 var(--font-display);
-  user-select: none;
-  background: #302131;
-  --foot: 11%;
-  --size: min(7.6vw, 11.5dvh);
-  --tile: min(22vw, 38dvh);
-}
-.pit button {
-  cursor: pointer;
-  transition:
-    transform 0.18s,
-    filter 0.18s;
-  touch-action: manipulation;
-  font-weight: 900;
-}
-.pit button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-.pit button:focus-visible {
-  outline: 3px solid #ffbe43;
-  outline-offset: 3px;
-}
-@media (hover: hover) {
-  .pit button:hover {
-    filter: brightness(1.21);
-    transform: translateY(-3px);
-  }
-}
-.pit button:active {
-  transform: translateY(3px) scale(0.96);
-}
-.horizon,
-.sparks {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: -2;
-}
-.horizon {
-  background:
-    linear-gradient(
-      180deg,
-      #15102258,
-      transparent 28%,
-      transparent 62%,
-      #100e2088 85%,
-      #090917ef
-    ),
-    url("/sunset.jpg") center/100% 100%;
-}
-.sparks {
-  z-index: -1;
-}
-.sparks i {
-  position: absolute;
-  width: 4px;
-  height: 2px;
-  background: #ffbf52;
-  box-shadow: 0 0 6px 1px #ff7342;
-  animation: ember 7s linear infinite;
-  opacity: 0;
-}
-@keyframes ember {
-  0% {
-    transform: translate(0, 5vh);
-  }
-  35% {
-    opacity: 0.9;
-  }
-  85% {
-    opacity: 0;
-  }
-  100% {
-    transform: translate(12vw, -20vh) rotate(130deg);
-  }
-}
-.mark {
-  position: absolute;
-  top: 4.3%;
-  right: var(--pad);
-  font-size: min(5.2vw, 8.6dvh);
-  line-height: 1.3;
-  font-weight: 1000;
-  transform: rotate(-6deg) skewX(-12deg);
-  paint-order: stroke fill;
-  -webkit-text-stroke: 0.16em #130f20;
-  filter: drop-shadow(0 0.073em 0 #130f20)
-    drop-shadow(0 0.08em 0.05em #170d24aa);
-  color: #fff9e8;
-  white-space: nowrap;
-  letter-spacing: -0.055em;
-}
-.mark b {
-  color: #ffab13;
-  font-weight: 1000;
-  text-shadow: 0 0.05em #fe6111;
-}
-.mark:before,
-.mark:after {
-  content: "";
-  position: absolute;
-  inset: 83% 4% 9% -7%;
-  background: #ff8c10;
-  clip-path: polygon(0 20%, 100% 0, 95% 100%);
-  z-index: -1;
-}
-.mark:after {
-  inset: 40% 98% 19% -16%;
-  background: repeating-linear-gradient(#ffac1b 0 18%, #181323 18% 37%);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 40% 100%);
-}
-.tools,
-.pit nav,
-.cash,
-.pit header,
-.pit header span,
-.row,
-.row b,
-.sheet h3,
-.track,
-.track small,
-.go,
-.bikeSelect,
-.bikeSelect strong,
-.dots {
-  display: flex;
-  align-items: center;
-}
-.tools {
-  position: absolute;
-  top: 4.7%;
-  left: var(--pad);
-  gap: 0.8em;
-  font-size: min(1.55vw, 2.8dvh);
-}
-.tools button,
-.cash,
-.pit nav button,
-.bikeSelect > button,
-.track,
-.pit header button {
-  display: grid;
-  place-items: center;
-  border: var(--rim);
-  background: var(--night);
-  box-shadow: var(--shade);
-  border-radius: 0.62em;
-}
-.tools button {
-  width: 2.45em;
-  aspect-ratio: 1;
-}
-.tools svg {
-  width: 1.28em;
-  height: 1.28em;
-  stroke-width: 2.4;
-}
-.cash {
-  margin-left: 0.5em;
-  display: flex;
-  justify-content: space-between;
-  padding: 0 1em 0 0;
-  min-width: 5.6em;
-  height: 1.95em;
-  border-radius: 2em;
-  box-shadow:
-    0 3px 0 #151321,
-    inset 0 2px 5px #0009;
-  font-weight: 900;
-}
-.gold {
-  width: 1.95em;
-  height: 1.95em;
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  background: linear-gradient(140deg, #ffe474, #ffa000);
-  border-radius: 50%;
-  border: 0.15em solid #ffdb43;
-  color: #ffec66;
-  box-shadow:
-    inset 0 0 0 0.13em #e68709,
-    0 0.13em #a54b0d,
-    0 0 0 0.12em #291924;
-}
-.cash i {
-  transform: scale(1.16) translateX(-8%);
-}
-.gold svg {
-  width: 70%;
-  height: 70%;
-  filter: drop-shadow(0 2px #d4770e);
-}
-.pit nav {
-  position: absolute;
-  left: var(--pad);
-  top: 46%;
-  transform: translateY(-50%);
-  flex-direction: column;
-  gap: calc(var(--size) * 0.2);
-}
-.pit nav button {
-  width: var(--size);
-  height: var(--size);
-  font-size: calc(var(--size) * 0.205);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.26em;
-  border-radius: 0.86em;
-  position: relative;
-}
-.pit nav svg {
-  width: 2em;
-  height: 2em;
-  color: var(--sun);
-  stroke-width: 2.4;
-  filter: drop-shadow(0 2px 0 #1c0f0a);
-}
-.pit nav button:before {
-  content: "";
-  position: absolute;
-  height: 41%;
-  width: 4px;
-  border-radius: 6px;
-  background: var(--sun);
-  left: -2px;
-  box-shadow: 0 0 10px #ffb52b66;
-}
-.showroom {
-  position: absolute;
-  bottom: 24%;
-  height: min(52dvh, 32vw);
-  width: 56%;
-  left: 22%;
-  display: flex;
-  align-items: end;
-  justify-content: center;
-  touch-action: none;
-  cursor: grab;
-}
-.showroom img {
-  height: 100%;
-  width: 100%;
-  object-fit: contain;
-  object-position: bottom;
-  transform-origin: center bottom;
-  animation:
-    pullIn 0.54s cubic-bezier(0.2, 0.73, 0.2, 1.12),
-    idleBike 2.6s 0.55s ease-in-out infinite;
-  pointer-events: none;
-}
-.shadowBike {
-  position: absolute;
-  bottom: -5%;
-  width: 100%;
-  height: 15%;
-  background: radial-gradient(
-    ellipse,
-    #070610 15%,
-    #0a0712ed 41%,
-    transparent 69%
-  );
-  transform: skew(-35deg);
-  z-index: -1;
-}
-.shadowBike:after,
-.shadowBike:before {
-  content: "";
-  position: absolute;
-  left: 8%;
-  width: 25%;
-  height: 39%;
-  bottom: 20%;
-  background: radial-gradient(ellipse, #000 15%, transparent 70%);
-}
-.shadowBike:after {
-  left: auto;
-  right: 9%;
-}
-@keyframes pullIn {
-  from {
-    opacity: 0;
-    transform: translateX(-18%) scale(0.93);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes idleBike {
-  50% {
-    transform: scaleY(0.994) skewX(0.16deg);
-  }
-}
-.bikeSelect,
-.pit .go,
-.pit .track {
-  position: absolute;
-  bottom: var(--foot);
-  translate: 0 50%;
-  display: flex;
-  justify-content: space-between;
-}
-.bikeSelect {
-  left: 50%;
-  translate: -50% 50%;
-  width: min(27vw, 49dvh);
-  font-size: min(2.5vw, 4.3dvh);
-}
-.bikeSelect strong {
-  justify-content: center;
-  gap: 0.25em;
-  font-weight: 1000;
-  text-shadow: 0 0.1em 0.13em #080510;
-}
-.bikeSelect > button {
-  width: 1.56em;
-  aspect-ratio: 1;
-  box-shadow: 0 3px #0e0e18;
-  border-radius: 50%;
-}
-.bikeSelect > button svg,
-.track > svg {
-  width: 1em;
-  height: 1em;
-  stroke-width: 3;
-}
-.dots {
-  justify-content: center;
-  gap: 0.2em;
-  margin-top: 0.12em;
-}
-.dots button {
-  height: 0.6em;
-  display: grid;
-  align-items: center;
-}
-.dots button:after {
-  content: "";
-  width: 0.26em;
-  height: 0.26em;
-  background: #ffffff62;
-  border-radius: 1em;
-  transition: width 0.28s;
-}
-.dots .chosen:after {
-  width: 0.83em;
-  background: var(--sun);
-  box-shadow: 0 0 9px #ff9f2055;
-}
-.pit .track,
-.pit .go {
-  width: var(--tile);
-  height: calc(var(--tile) * 0.332);
-  background-size: cover;
-  background-position: center;
-  border-radius: calc(var(--tile) * 0.06);
-  font-size: calc(var(--tile) * 0.092);
-}
-.pit .track {
-  left: var(--pad);
-  padding: 0 0.76em 0 0.45em;
-  text-align: right;
-  border: 2px solid #ffffff66;
-  text-shadow: 0 2px 4px #000;
-}
-.track small {
-  font-size: 0.61em;
-  gap: 0.3em;
-  color: #ffca53;
-}
-.track small svg {
-  width: 1.12em;
-  height: 1.12em;
-  stroke-width: 3;
-}
-.pit .go {
-  right: var(--pad);
-  font-size: calc(var(--tile) * 0.126);
-  color: #27160c;
-  background: linear-gradient(#ffda40, #ff9709 88%);
-  border: 2px solid #ffcf40;
-  box-shadow:
-    inset 0 3px #ffe87e,
-    0 0.14em #c04d09,
-    0 0 0 0.1em #20111a,
-    0 0.17em 0 0.1em #20111a,
-    0 7px 30px #ff780042;
-  justify-content: center;
-  gap: 0.38em;
-  overflow: hidden;
-  transform: skew(-7deg);
-  text-shadow: 0 2px #ffdb50;
-}
-.pit .go:before,
-.pit .go:after {
-  content: "";
-  position: absolute;
-  inset: 0 0 0 64%;
-  background: repeating-conic-gradient(#9b420c55 0 25%, transparent 0 50%) 0
-    0/0.86em 0.86em;
-  mask-image: linear-gradient(90deg, transparent, #000);
-}
-.pit .go:after {
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 30%,
-    #fff7 46%,
-    transparent 61%
-  );
-  mask-image: none;
-  animation: shine 4.5s infinite;
-}
-.go svg {
-  width: 1.24em;
-  height: 1.24em;
-  stroke-width: 3.6;
-}
-.go span {
-  z-index: 1;
-}
-@keyframes shine {
-  0%,
-  70% {
-    transform: translateX(-110%);
-  }
-  100% {
-    transform: translateX(110%);
-  }
-}
-.veil {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: #0c0919b8;
-  backdrop-filter: blur(6px);
-  animation: fade 0.2s both;
-}
-.pit section {
-  width: min(560px, 94vw);
-  max-height: 90dvh;
-  display: flex;
-  flex-direction: column;
-  border-radius: 22px;
-  border: var(--rim);
-  background: linear-gradient(145deg, #302e41, #151520);
-  box-shadow: 0 20px 70px #0009;
-  overflow: hidden;
-  font-size: clamp(14px, 1.26vw, 18px);
-  animation: rise 0.26s ease-out;
-}
-.pit header {
-  padding: 0.88em 1em;
-  gap: 0.8em;
-  border-bottom: var(--rim);
-}
-.pit header h2 {
-  font-weight: 900;
-  font-size: 1.38em;
-}
-.pit header span {
-  margin-right: auto;
-  gap: 0.5em;
-}
-.pit header button {
-  width: 2.3em;
-  aspect-ratio: 1;
-}
-.sheet {
-  padding: 1em;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.row {
-  gap: 0.8em;
-  text-align: right;
-  width: 100%;
-  padding: 0.7em;
-  background: #ffffff0b;
-  border: 1px solid #ffffff19;
-  border-radius: 13px;
-  margin-bottom: 0.58em;
-}
-.row img {
-  width: 23%;
-  height: 3.6em;
-  object-fit: cover;
-  border-radius: 8px;
-}
-.model img {
-  object-fit: contain;
-}
-.row b,
-.row select,
-.row > svg:last-child {
-  margin-right: auto;
-  color: var(--sun);
-  gap: 0.4em;
-  flex: none;
-}
-.row option {
-  background: #211f30;
-}
-.row small {
-  display: block;
-  color: #c7c6d4;
-  font-weight: 600;
-  font-size: 0.77em;
-}
-.row svg {
-  width: 1.25em;
-}
-.row .gold,
-.pit header .gold {
-  font-size: 0.68em;
-}
-.row .gold svg {
-  width: 70%;
-}
-.picked {
-  border-color: #ffb326;
-  background: #ffb32614;
-}
-.sheet h3 {
-  gap: 0.5em;
-  color: var(--sun);
-}
-.meters {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.7em 1.5em;
-  margin: 1em 0;
-  font-size: 0.84em;
-}
-.meters b {
-  float: left;
-}
-.meters div div {
-  height: 5px;
-  border-radius: 5px;
-  background: #ffffff20;
-  margin-top: 0.35em;
-  overflow: hidden;
-  direction: ltr;
-}
-.meters i {
-  display: block;
-  height: 100%;
-  background: var(--sun);
-  transition: width 0.4s;
-}
-.sheet p {
-  font-weight: 600;
-  line-height: 1.8;
-  margin: 0.7em;
-  color: #e3dfed;
-}
-.pit output {
-  position: absolute;
-  bottom: 9%;
-  left: 50%;
-  translate: -50%;
-  background: #181524;
-  padding: 0.8em 1.6em;
-  border-radius: 14px;
-  color: #ffd777;
-  box-shadow: var(--shade);
-  border: var(--rim);
-  white-space: nowrap;
-  pointer-events: none;
-  animation: rise 0.25s;
-}
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(18px);
-  }
-}
-@media (max-aspect-ratio: 6/5) {
-  .pit {
-    --size: 9vw;
-    --tile: 26vw;
-  }
-  .tools {
-    font-size: 2vw;
-  }
-  .horizon {
-    background-size:
-      cover,
-      auto 100%;
-  }
-  .showroom {
-    width: 68%;
-    left: 16%;
-    height: 41vw;
-    bottom: 26%;
-  }
-  .mark {
-    font-size: 6.5vw;
-  }
-  .bikeSelect {
-    width: 31vw;
-    font-size: 3vw;
-  }
-}
-@media (max-aspect-ratio: 4/5) {
-  .pit {
-    --pad: 4vw;
-    --size: min(17vw, 9dvh);
-    --tile: 44vw;
-    --foot: 9%;
-  }
-  .horizon {
-    background-position:
-      center,
-      39% top;
-    background-size:
-      cover,
-      auto 79%;
-    background-repeat: no-repeat;
-    background-color: #141224;
-    mask-image: linear-gradient(
-      transparent,
-      #000 13%,
-      #000 64%,
-      transparent 79%
-    );
-  }
-  .mark {
-    font-size: min(11vw, 5.8dvh);
-    top: 13%;
-    right: 50%;
-    translate: 50%;
-  }
-  .tools {
-    top: 2.6%;
-    font-size: min(4.4vw, 2.25dvh);
-    right: var(--pad);
-  }
-  .cash {
-    margin-left: auto;
-  }
-  .pit nav {
-    top: 74%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    flex-direction: row;
-    gap: 6vw;
-  }
-  .pit nav button:before {
-    width: 38%;
-    height: 3px;
-    top: -2px;
-    left: 31%;
-  }
-  .showroom {
-    width: 94%;
-    left: 3%;
-    bottom: 44%;
-    height: min(30dvh, 57vw);
-  }
-  .bikeSelect {
-    width: 61vw;
-    font-size: min(6vw, 3.3dvh);
-    bottom: 38%;
-  }
-  .pit .go,
-  .pit .track {
-    height: min(17vw, 10dvh);
-  }
-  .pit .track {
-    font-size: 4.6vw;
-  }
-  .pit .go {
-    font-size: 5.8vw;
-  }
-}
 .pit.still *,
 .pit.still *:after {
   animation: none !important;
@@ -722,7 +25,7 @@
   flex-direction: column;
   background:
     linear-gradient(#1f112355, #100d22cf),
-    url("/sunset.jpg") center/cover;
+    url("/sunset-lite.webp") center/cover;
 }
 .loadScreen h1 {
   position: relative;
@@ -863,4 +166,722 @@
 }
 [data-testid="hud-top-right"] button:active {
   transform: translateY(2px);
+}
+.pit {
+  --u: min(1vw, 1.7dvh);
+  --yellow: #ffcf39;
+  --edge: 3.6vw;
+  --slab: linear-gradient(160deg, #34374aee, #141622f7 75%);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  user-select: none;
+  font: 900 max(14px, calc(1.5 * var(--u))) var(--font-display);
+}
+.pit button,
+.pit select {
+  cursor: pointer;
+  transition:
+    filter 0.16s,
+    scale 0.16s,
+    border-color 0.16s;
+}
+.pit button:hover {
+  filter: brightness(1.2);
+  border-color: #ffcf39;
+}
+.pit button:active {
+  scale: 0.96;
+}
+.pit button:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+.pit svg {
+  width: 1.4em;
+  height: 1.4em;
+  stroke-width: 2.5;
+  flex-shrink: 0;
+}
+.horizon,
+.sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.horizon {
+  background:
+    linear-gradient(#16132626, transparent 34%, transparent 65%, #090917ae),
+    url("/sunset-lite.webp") center/100% 100%;
+}
+.sparks i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  box-shadow: 0 0 6px 1px #ff7b22;
+  background: #ffcf70;
+  animation: rise 6s infinite linear;
+}
+@keyframes rise {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(5vw, -20vh);
+  }
+}
+.pit .mark {
+  position: absolute;
+  right: 4.2vw;
+  top: 4.5%;
+  font-size: calc(6.4 * var(--u));
+  line-height: 1.25;
+  transform: rotate(-5deg) skew(-12deg);
+  word-spacing: -0.09em;
+  color: #fffbee;
+  -webkit-text-stroke: 0.13em #171422;
+  paint-order: stroke fill;
+  filter: drop-shadow(0.034em 0.065em 0 #13101f)
+    drop-shadow(0 0.05em 0.04em #100e1e80);
+  z-index: 2;
+}
+.mark,
+.mark b {
+  font-weight: 900;
+}
+.mark b {
+  color: #ffc423;
+}
+.pit .mark:before,
+.pit .mark:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  transform: skew(-35deg);
+  background: linear-gradient(
+    #ffcc28 22%,
+    transparent 22% 36%,
+    #ffcc28 36% 59%,
+    transparent 59% 73%,
+    #ffcc28 73%
+  );
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    30% 100%,
+    40% 73%,
+    15% 70%,
+    26% 39%,
+    0 30%
+  );
+  left: -0.86em;
+  width: 1em;
+  height: 0.38em;
+  top: 0.62em;
+}
+.pit .mark:after {
+  top: 1.14em;
+  left: 0.25em;
+  width: 86%;
+  height: 0.065em;
+  background: #ffbc19;
+  clip-path: polygon(0 60%, 100% 0, 90% 95%, 10% 95%);
+}
+.tools,
+.cash,
+.pit nav,
+.pit nav button,
+.tools button,
+.bikeSelect,
+.bikeSelect button,
+.dots,
+.go,
+.track,
+.track small,
+.gold,
+.page header,
+.page header span,
+.row,
+.row b,
+.sheet h3 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tools,
+.pit nav,
+.showroom,
+.bikeSelect,
+.go,
+.track {
+  position: absolute;
+}
+.tools {
+  left: var(--edge);
+  top: 5.8%;
+  gap: 0.64em;
+}
+.tools button,
+.cash,
+.pit nav button,
+.track,
+.bikeSelect > button,
+.page header button {
+  background: var(--slab);
+  border: 1.5px solid #ffffff5c;
+  box-shadow:
+    0 4px 0 #10111c,
+    0 6px 12px #130c1e57,
+    inset 0 2px #ffffff12;
+  border-radius: 0.8em;
+}
+.tools button,
+.page header button {
+  width: 2.85em;
+  height: 2.85em;
+}
+.cash {
+  gap: 0.65em;
+  padding: 0 0.85em;
+  height: 2.55em;
+  border-radius: 2em;
+  font-size: 1.1em;
+  min-width: 5.8em;
+}
+.gold {
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffe771, #ffac01);
+  color: #d37500;
+  border: 0.13em solid #ffec89;
+  box-shadow:
+    inset 0 0 0 0.09em #e49509,
+    0 0.12em #b96902;
+}
+.gold svg,
+.row .gold svg {
+  width: 0.89em;
+  height: 0.89em;
+  color: #d77e00;
+  filter: drop-shadow(0 1px #fff49a);
+}
+.pit nav {
+  right: var(--edge);
+  top: 50%;
+  transform: translateY(-46%);
+  flex-direction: column;
+  gap: 1em;
+}
+.pit nav button {
+  width: 5.35em;
+  height: 5.08em;
+  flex-direction: column;
+  gap: 0.24em;
+  font-size: 0.94em;
+  border-radius: 1em;
+}
+.pit nav svg {
+  color: var(--yellow);
+  height: 2.1em;
+  width: 2.1em;
+  filter: drop-shadow(0 2px #0006);
+  stroke-width: 2.2;
+}
+.showroom {
+  width: 66%;
+  height: 49%;
+  bottom: 24%;
+  left: 49%;
+  transform: translateX(-50%);
+  touch-action: none;
+  cursor: grab;
+}
+.showroom img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: relative;
+  filter: drop-shadow(0 0.3em 0.2em #100b16aa);
+  animation: arrive 0.33s ease-out;
+}
+@keyframes arrive {
+  from {
+    opacity: 0.3;
+    transform: translateX(-5%);
+  }
+}
+.shadowBike {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(66vw, 88dvh);
+  height: 12%;
+  bottom: -5%;
+  background: radial-gradient(ellipse, #080611ef 18%, transparent 71%);
+}
+.bikeSelect,
+.track,
+.go {
+  bottom: 6.4%;
+  height: calc(7.1 * var(--u));
+}
+.bikeSelect {
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 1.3em;
+  text-align: center;
+}
+.bikeSelect strong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  min-width: 5em;
+  font-size: 1.56em;
+  white-space: nowrap;
+  text-shadow: 0 3px 4px #080710;
+}
+.bikeSelect strong svg {
+  width: 0.8em;
+}
+.bikeSelect > button {
+  height: 2.35em;
+  width: 2.35em;
+  border-radius: 50%;
+}
+.dots {
+  gap: 0.38em;
+}
+.dots button {
+  width: 0.48em;
+  height: 0.48em;
+  border-radius: 1em;
+  background: #ffffff63;
+  margin-top: 0.4em;
+  position: relative;
+}
+.dots button:after {
+  content: "";
+  position: absolute;
+  inset: -0.35em;
+}
+.dots .chosen {
+  width: 1.35em;
+  background: var(--yellow);
+}
+.go {
+  font-size: calc(2.75 * var(--u));
+  left: var(--edge);
+  width: 24%;
+  border-radius: 0.46em;
+  gap: 0.42em;
+  background: linear-gradient(#ffe978 0%, #ffcb26 48%, #ffad09);
+  border: 0.065em solid #ffe681;
+  box-shadow:
+    inset 0 0.06em #fff9c8,
+    0 0.13em #bd5802,
+    0 0.2em #351c14,
+    0 0.3em 0.55em #0906188c;
+  color: #20182a;
+  transform: skew(-6deg);
+  text-shadow: 0 2px #fff5;
+  overflow: hidden;
+}
+.go:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(#aa51002a 0 25%, transparent 0 50%) 0/1em
+    1em;
+  mask-image: linear-gradient(270deg, black, transparent 29%);
+}
+.go svg {
+  stroke-width: 3.5;
+}
+.go span {
+  transform: skew(6deg);
+}
+.track {
+  right: var(--edge);
+  width: 24%;
+  padding: 0.38em;
+  gap: 0.85em;
+  justify-content: flex-start;
+  text-align: right;
+  font-size: calc(1.85 * var(--u));
+}
+.track img {
+  width: 36%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.5em;
+}
+.track small {
+  justify-content: flex-start;
+  font-size: 0.65em;
+  color: var(--yellow);
+  gap: 0.3em;
+  font-weight: 800;
+}
+.track > svg {
+  margin-right: auto;
+  width: 1em;
+}
+.page {
+  height: 100%;
+  overflow: auto;
+  background:
+    linear-gradient(115deg, #10111fef, #1c1926e6),
+    url("/sunset-lite.webp") center/cover fixed;
+}
+.page section {
+  width: min(1150px, 92%);
+  margin: auto;
+  padding: 4vh 0 8vh;
+  animation: arrive 0.2s;
+}
+.page header {
+  justify-content: flex-start;
+  gap: 1em;
+  border-bottom: 1px solid #ffffff2e;
+  padding-bottom: 3vh;
+  margin-bottom: 5vh;
+}
+.page header button {
+  display: grid;
+  place-items: center;
+}
+.page h2 {
+  font-size: 1.85em;
+}
+.page header span {
+  margin-right: auto;
+  gap: 0.5em;
+}
+.sheet {
+  display: grid;
+  gap: 1em;
+  font-size: clamp(16px, 1.45vw, 22px);
+}
+.row {
+  gap: 0.8em;
+  padding: 1em 1.3em;
+  border: 1px solid #ffffff31;
+  background: var(--slab);
+  border-radius: 1em;
+  text-align: right;
+  justify-content: flex-start;
+  min-width: 0;
+  box-shadow: 0 5px 12px #0b08132e;
+}
+.row svg,
+.sheet h3 svg {
+  color: var(--yellow);
+}
+.row b,
+.row select,
+.row > svg:last-child {
+  margin-right: auto;
+  color: var(--yellow);
+  gap: 0.4em;
+  white-space: nowrap;
+}
+.row option {
+  background: #171926;
+}
+.row small {
+  display: block;
+  font-size: 0.72em;
+  color: #d1cfd9;
+  font-weight: 600;
+  margin-top: 0.25em;
+}
+.row.picked {
+  border-color: #ffca3e;
+  box-shadow: inset 0 0 0 1px #ffca3e;
+}
+.stage .sheet,
+.scores .sheet,
+.up .sheet {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.stage .row,
+.model {
+  flex-wrap: wrap;
+  padding: 0 1em 1em;
+  overflow: hidden;
+}
+.road img {
+  width: 27%;
+  height: 5em;
+  object-fit: cover;
+  border-radius: 0.6em;
+}
+.stage .road img,
+.model img {
+  width: calc(100% + 2em);
+  max-width: none;
+  margin: 0 -1em;
+  height: clamp(115px, 22vh, 250px);
+  object-fit: cover;
+  border-radius: 0;
+}
+.bikes .sheet {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 8vh;
+}
+.model img {
+  object-fit: contain;
+  margin: 1em auto;
+  width: 100%;
+  height: 30vh;
+}
+.model span {
+  width: 100%;
+}
+.model {
+  align-content: start;
+}
+.model b,
+.model > svg:last-child {
+  margin-right: 0;
+}
+.scores .sheet,
+.settings .sheet {
+  max-width: 850px;
+  margin: auto;
+}
+.scores .row,
+.settings .row {
+  grid-column: 1/-1;
+}
+.sheet h3,
+.meters,
+.tunePhoto {
+  grid-column: 1/-1;
+}
+.sheet h3 {
+  font-size: 1.25em;
+  gap: 0.4em;
+}
+.tunePhoto img {
+  height: 20vh;
+  margin: auto;
+}
+.meters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1em;
+  font-size: 0.85em;
+  margin-bottom: 1em;
+}
+.meters b {
+  float: left;
+  color: #ffd05c;
+}
+.meters div div {
+  background: #121323;
+  border-radius: 1em;
+  height: 0.5em;
+  margin-top: 0.6em;
+}
+.meters i {
+  display: block;
+  height: 100%;
+  background: #ffba16;
+  border-radius: 1em;
+}
+.sheet p {
+  font-size: 0.85em;
+  color: #d4d3d9;
+  font-weight: 600;
+}
+.redeem {
+  margin-top: 1em;
+  flex-wrap: wrap;
+}
+.redeem input {
+  background: #111322;
+  padding: 0.5em 1em;
+  border-radius: 0.6em;
+  min-width: 100px;
+  flex: 1;
+  text-align: right;
+  user-select: text;
+}
+.redeem button {
+  padding: 0.5em 1em;
+  background: #ffc332;
+  border-radius: 0.6em;
+  color: #171523;
+}
+.pit output {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  transform: translateX(-50%);
+  background: #151525;
+  padding: 0.9em 1.4em;
+  border-radius: 1em;
+  border: 1px solid #ffcb43;
+  white-space: nowrap;
+  z-index: 5;
+}
+@media (max-width: 820px) {
+  .stage .sheet,
+  .bikes .sheet,
+  .up .sheet {
+    grid-template-columns: 1fr;
+    padding-top: 0;
+  }
+  .meters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .model {
+    flex-wrap: nowrap;
+    padding: 0.6em;
+  }
+  .model span {
+    width: auto;
+  }
+  .model img {
+    width: 33%;
+    height: 7em;
+    margin: 0;
+  }
+  .model b,
+  .model > svg:last-child {
+    margin-right: auto;
+  }
+  .row {
+    padding: 0.9em;
+    font-size: 15px;
+  }
+  .row small {
+    font-size: 12px;
+  }
+  .scores .row {
+    flex-wrap: wrap;
+  }
+  .pit nav button {
+    font-size: calc(1.52 * var(--u));
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .pit {
+    font-size: clamp(13px, 2.55vw, 20px);
+  }
+  .horizon {
+    background-size:
+      cover,
+      auto 100%;
+    background-position:
+      center,
+      55% center;
+  }
+  .tools {
+    top: 3%;
+    left: 5%;
+    right: 5%;
+  }
+  .cash {
+    margin-left: auto;
+  }
+  .pit .mark {
+    font-size: min(13vw, 8dvh);
+    top: 15%;
+    right: 50%;
+    transform: translateX(46%) rotate(-5deg) skew(-12deg);
+    white-space: nowrap;
+  }
+  .pit nav {
+    flex-direction: row;
+    transform: translateX(50%);
+    top: auto;
+    bottom: 17%;
+    right: 50%;
+    gap: 3vw;
+  }
+  .pit nav button {
+    font-size: 1em;
+    width: 24vw;
+    height: 10dvh;
+  }
+  .pit nav svg {
+    height: 4.5dvh;
+  }
+  .showroom {
+    width: 94%;
+    height: 32%;
+    bottom: 39%;
+    left: 50%;
+  }
+  .showroom img {
+    object-position: center bottom;
+  }
+  .shadowBike {
+    width: 100%;
+  }
+  .bikeSelect {
+    bottom: 29.5%;
+    height: 7dvh;
+  }
+  .track,
+  .go {
+    bottom: 4%;
+    height: 9dvh;
+    width: 44%;
+    font-size: 4.7vw;
+  }
+  .track {
+    font-size: 3.5vw;
+    gap: 0.45em;
+  }
+  .track img {
+    width: 32%;
+  }
+  .go {
+    gap: 0.2em;
+  }
+  .track small {
+    font-size: 0.75em;
+  }
+  .bikeSelect strong {
+    font-size: 1.35em;
+  }
+  .page h2 {
+    font-size: 1.55em;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .horizon {
+    background-size:
+      cover,
+      auto 84%;
+    background-position:
+      center,
+      54% top;
+    background-repeat: no-repeat;
+    background-color: #171522;
+  }
+  .horizon:after {
+    content: "";
+    position: absolute;
+    inset: 65% 0 0;
+    background: linear-gradient(transparent, #161521 55%);
+  }
+  .pit .mark {
+    transform: translateX(56%) rotate(-5deg) skew(-12deg);
+    font-size: min(12vw, 8dvh);
+  }
 }

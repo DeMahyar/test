@@ -21,7 +21,7 @@ import {
   type RiderBlueprintGeometry,
 } from '../assets/customSpriteProcessor';
 import { BIKE_CATALOG } from '../physics/bikes';
-import { ROAD_DASH_PERIOD_M, traceWorldSpaceRoadDashes } from '../physics/riderMotion';
+import { traceWorldSpaceRoadDashes } from '../physics/riderMotion';
 
 export interface CameraState {
   x: number;
@@ -555,13 +555,21 @@ function drawWheelFallback(
   ctx.restore();
 }
 
+const scenery: HTMLImageElement[]=[];
 let panorama: HTMLImageElement | undefined;
 let panoramaId: StageId | undefined;
 export function loadPanorama(id:StageId){
   if(id===panoramaId||id==='moon'||typeof Image==='undefined') return;
   panoramaId=id;
   panorama=new Image();
-  panorama.src=id==='tehran'?'/sunset.jpg':`/${id}.jpg`;
+  panorama.src=`/${id==='tehran'?'sunset':id}-lite.webp`;
+  const regional=id==='countryside'?[0,3,4]:id==='forest'?[1,2,3,4]:id==='desert'?[5]:[];
+  for(const i of regional){
+    if(scenery[i])continue;
+    const sprite=scenery[i]=new Image();
+    sprite.src=`/prop-${i}.webp`;
+    void sprite.decode().catch(()=>{});
+  }
   void panorama.decode().catch(()=>{});
 }
 
@@ -591,8 +599,31 @@ function drawParallaxBackground(
       ctx.drawImage(panorama,0,0,w+1,h);
       ctx.restore();
     }
-    ctx.fillStyle='rgba(255,244,221,.12)';
-    ctx.fillRect(0,0,width,height);
+    // A narrow band of scattered light in the distance, behind the rider and road.
+    const woodland=stageId==='forest';
+    const dunes=stageId==='desert';
+    const tint=woodland?'#d3f2ec':dunes?'#ffdb96':stageId==='tehran'?'#ff944f':'#c6efff';
+    const haze=ctx.createLinearGradient(0,height*.16,0,height*.74);
+    haze.addColorStop(0,tint+'00');
+    haze.addColorStop(.72,tint+(woodland?'63':dunes?'4c':'30'));
+    haze.addColorStop(1,tint+'00');
+    ctx.fillStyle=haze;
+    ctx.fillRect(0,0,width,height*.75);
+    if(woodland||dunes){
+      const span=width*1.8;
+      ctx.save();
+      ctx.scale(1,woodland?.16:.056);
+      for(let i=0;i<6;i++){
+        const dx=(i*.347*span+timeSec*height*(dunes?.095:.023)-shift*2.4);
+        const x=((dx%span+span)%span)-width*.4;
+        const y=height*(.35+(i*13%24)*.01)/(woodland?.16:.056);
+        const r=width*(.27+.05*(i%3));
+        const mist=ctx.createRadialGradient(x,y,0,x,y,r);
+        mist.addColorStop(0,tint+'47');mist.addColorStop(1,tint+'00');
+        ctx.fillStyle=mist;ctx.fillRect(x-r,y-r,r*2,r*2);
+      }
+      ctx.restore();
+    }
     return;
   }
 
@@ -932,7 +963,29 @@ function drawStageProp(
   const s = prop.scale;
   sampleTerrainArrayYAndSlope(terrain, prop.x, SCRATCH_SAMPLE);
   const groundY = SCRATCH_SAMPLE.y;
-  const slopeAngle = SCRATCH_SAMPLE.slope;
+  const building=prop.kind==='cabin'||prop.kind==='teahouse';
+  const spriteIndex=prop.kind==='teahouse'?0:prop.kind==='cabin'?1:prop.kind==='tree'?
+    (stageId==='forest'&&Math.sin(prop.x)>.1?2:3):prop.kind==='rock'?5:
+    prop.kind==='fern'||prop.kind==='bush'?4:-1;
+  if(spriteIndex>=0){
+    const image=scenery[spriteIndex];
+    if(!image?.naturalWidth)return;
+    const w=(building?3.8:spriteIndex===4?1.45:spriteIndex===5?2.2:3.55)*s;
+    const h=w*image.naturalHeight/image.naturalWidth;
+    let base=groundY-h*.10;
+    if(building){
+      let top=groundY;
+      for(let i=-2;i<=2;i++){
+        sampleTerrainArrayYAndSlope(terrain,prop.x+w*.25*i,SCRATCH_SAMPLE);
+        top=Math.max(top,SCRATCH_SAMPLE.y);
+      }
+      base=top-.27;
+      ctx.fillStyle='#615342';
+      ctx.fillRect(prop.x-w*.45,base-.75,w*.9,1.02);
+    }
+    ctx.save();ctx.translate(prop.x,base);ctx.scale(Math.sin(prop.x*2)>0?-1:1,-1);
+    ctx.drawImage(image,-w*.5,-h,w,h);ctx.restore();return;
+  }
 
   ctx.save();
   ctx.translate(prop.x, groundY - 0.12);
@@ -1015,30 +1068,23 @@ function drawStageProp(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(prop.label ?? 'بزرگراه همت تهران', 1.0, -2.14);
-  } else if (prop.kind === 'guardrail') {
-    ctx.rotate(slopeAngle * 0.85);
-    ctx.strokeStyle = '#1A1F26';
-    ctx.lineWidth = 0.028;
-    // Vertical steel posts grounded in slope
-    ctx.fillStyle = '#64748B';
-    for (const px of [-0.92, 0, 0.92]) {
-      ctx.fillRect(px - 0.04, -0.14, 0.08, 0.62);
-      ctx.strokeRect(px - 0.04, -0.14, 0.08, 0.62);
+  } else if(prop.kind==='guardrail'){
+    // Independently rooted steel posts; only the rail follows the road grade.
+    ctx.translate(0,.12);
+    const levels:number[]=[];
+    for(let i=-2;i<=2;i++){
+      const x=i*1.03;
+      sampleTerrainArrayYAndSlope(terrain,prop.x+x,SCRATCH_SAMPLE);
+      const y=SCRATCH_SAMPLE.y-groundY;
+      levels.push(y);
+      ctx.fillStyle='#46505b';ctx.fillRect(x-.048,y-.08,.096,.64);
+      ctx.fillStyle='#c6ccd1';ctx.fillRect(x-.04,y,.03,.55);
     }
-    // Horizontal rail beam
-    ctx.fillStyle = stageId === 'tehran' ? '#CBD5E1' : '#F8FAFC';
-    ctx.beginPath();
-    ctx.roundRect(-1.12, 0.28, 2.24, 0.22, 0.04);
-    ctx.fill();
-    ctx.stroke();
-
-    if (stageId === 'countryside') {
-      // Classic red-and-white Chalous mountain guardrail stripes
-      ctx.fillStyle = '#DC2626';
-      for (const sx of [-0.88, -0.22, 0.44]) {
-        ctx.fillRect(sx, 0.30, 0.36, 0.18);
-      }
+    for(const [offset,color,size] of [[.46,'#525865',.2],[.5,'#c3c9ce',.14],[.56,'#f7efdb',.03]] as const){
+      ctx.beginPath();levels.forEach((y,i)=>ctx.lineTo((i-2)*1.03,y+offset));
+      ctx.lineWidth=size;ctx.strokeStyle=color;ctx.stroke();
     }
+    ctx.fillStyle='#e05d29';levels.forEach((y,i)=>ctx.fillRect((i-2)*1.03-.05,y+.44,.1,.1));
   } else if (prop.kind === 'streetlamp') {
     ctx.fillStyle = '#64748B';
     ctx.strokeStyle = '#141920';
@@ -1060,180 +1106,7 @@ function drawStageProp(
     ctx.beginPath();
     ctx.ellipse(0.72, 3.08, 0.16, 0.07, 0, 0, Math.PI * 2);
     ctx.fill();
-  } else if (prop.kind === 'teahouse') {
-    // Cozy roadside Iranian Qahveh-Khaneh (قهوه‌خانه)
-    ctx.fillStyle = '#A88964';
-    ctx.strokeStyle = '#1F1812';
-    ctx.lineWidth = 0.036;
-    ctx.fillRect(-1.15 * s, -0.10, 2.30 * s, 1.52 * s);
-    ctx.strokeRect(-1.15 * s, -0.10, 2.30 * s, 1.52 * s);
-    // Sloped corrugated roof + awning
-    ctx.fillStyle = '#8C522E';
-    ctx.beginPath();
-    ctx.moveTo(-1.42 * s, 1.38 * s);
-    ctx.lineTo(1.38 * s, 1.56 * s);
-    ctx.lineTo(1.24 * s, 1.84 * s);
-    ctx.lineTo(-1.32 * s, 1.66 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Warm lit window + doorway
-    ctx.fillStyle = '#F6C667';
-    ctx.fillRect(-0.78 * s, 0.56 * s, 0.58 * s, 0.48 * s);
-    ctx.strokeRect(-0.78 * s, 0.56 * s, 0.58 * s, 0.48 * s);
-    ctx.fillStyle = '#4A311E';
-    ctx.fillRect(0.22 * s, 0.02, 0.52 * s, 1.02 * s);
-    ctx.strokeRect(0.22 * s, 0.02, 0.52 * s, 1.02 * s);
-    // Small roof sign
-    ctx.fillStyle = '#FFFDF5';
-    ctx.fillRect(-0.56 * s, 1.58 * s, 1.12 * s, 0.34 * s);
-    ctx.strokeRect(-0.56 * s, 1.58 * s, 1.12 * s, 0.34 * s);
-    ctx.scale(1, -1);
-    ctx.fillStyle = '#2B1F16';
-    ctx.font = '800 0.20px "Peyda", "Vazirmatn Variable", "Vazirmatn", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(prop.label ?? 'قهوه‌خانه', 0, -1.75 * s);
-  } else if (prop.kind === 'cabin') {
-    // Northern Hyrcanian wooden forest cabin with warm lit window
-    ctx.fillStyle = '#6E4A2E';
-    ctx.strokeStyle = '#1B130C';
-    ctx.lineWidth = 0.036;
-    ctx.fillRect(-1.10 * s, -0.10, 2.20 * s, 1.34 * s);
-    ctx.strokeRect(-1.10 * s, -0.10, 2.20 * s, 1.34 * s);
-    // Pitched timber roof
-    ctx.fillStyle = '#473121';
-    ctx.beginPath();
-    ctx.moveTo(-1.38 * s, 1.22 * s);
-    ctx.lineTo(0, 2.02 * s);
-    ctx.lineTo(1.38 * s, 1.22 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Warm glowing cottage window
-    ctx.fillStyle = '#FCD34D';
-    ctx.fillRect(-0.68 * s, 0.45 * s, 0.46 * s, 0.46 * s);
-    ctx.strokeRect(-0.68 * s, 0.45 * s, 0.46 * s, 0.46 * s);
-    ctx.fillStyle = '#3B2616';
-    ctx.fillRect(0.24 * s, 0.02, 0.48 * s, 0.96 * s);
-    ctx.strokeRect(0.24 * s, 0.02, 0.48 * s, 0.96 * s);
-  } else if (prop.kind === 'pole') {
-    // Weathered wooden Lut Desert utility pole
-    ctx.fillStyle = '#6A4728';
-    ctx.strokeStyle = '#22150A';
-    ctx.lineWidth = 0.03;
-    ctx.fillRect(-0.07 * s, -0.10, 0.14 * s, 2.65 * s);
-    ctx.strokeRect(-0.07 * s, -0.10, 0.14 * s, 2.65 * s);
-    ctx.fillRect(-0.56 * s, 2.22 * s, 1.12 * s, 0.11 * s);
-    ctx.strokeRect(-0.56 * s, 2.22 * s, 1.12 * s, 0.11 * s);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(-0.46 * s, 2.33 * s, 0.07 * s, 0.10 * s);
-    ctx.fillRect(0.39 * s, 2.33 * s, 0.07 * s, 0.10 * s);
-  } else if (prop.kind === 'palm') {
-    ctx.rotate(slopeAngle * 0.18);
-    ctx.strokeStyle = '#24180D';
-    ctx.lineWidth = 0.03;
-    ctx.fillStyle = '#855832';
-    ctx.beginPath();
-    ctx.moveTo(-0.09 * s, -0.10);
-    ctx.quadraticCurveTo(0.06 * s, 0.8 * s, 0.16 * s, 1.68 * s);
-    ctx.lineTo(0.28 * s, 1.66 * s);
-    ctx.quadraticCurveTo(0.20 * s, 0.78 * s, 0.09 * s, -0.10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#538239';
-    const topX = 0.22 * s;
-    const topY = 1.66 * s;
-    for (const ang of [-2.4, -1.7, -0.9, -0.25, 0.35, 1.0]) {
-      ctx.beginPath();
-      ctx.moveTo(topX, topY);
-      ctx.quadraticCurveTo(
-        topX + Math.cos(ang) * 0.45 * s,
-        topY + Math.sin(ang) * 0.42 * s + 0.18 * s,
-        topX + Math.cos(ang) * 0.85 * s,
-        topY + Math.sin(ang) * 0.65 * s - 0.12 * s
-      );
-      ctx.quadraticCurveTo(
-        topX + Math.cos(ang) * 0.42 * s,
-        topY + Math.sin(ang) * 0.25 * s + 0.04 * s,
-        topX,
-        topY
-      );
-      ctx.fill();
-    }
-  } else if (prop.kind === 'fern') {
-    ctx.rotate(slopeAngle * 0.68);
-    ctx.fillStyle = '#3C8C40';
-    ctx.strokeStyle = '#183319';
-    ctx.lineWidth = 0.025;
-    for (const dx of [-0.34, -0.12, 0.14, 0.36]) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(dx * 0.7 * s, 0.42 * s, dx * 1.45 * s, 0.26 * s);
-      ctx.quadraticCurveTo(dx * 0.65 * s, 0.16 * s, 0, 0);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (prop.kind === 'tree') {
-    ctx.rotate(slopeAngle * 0.16);
-    ctx.fillStyle = '#6B4223';
-    ctx.strokeStyle = '#1B2413';
-    ctx.lineWidth = 0.032;
-    ctx.fillRect(-0.10 * s, -0.10, 0.20 * s, 1.15 * s);
-    ctx.strokeRect(-0.10 * s, -0.10, 0.20 * s, 1.15 * s);
-
-    // Tall layered Hyrcanian / Alborz evergreen pine silhouette
-    ctx.fillStyle = stageId === 'forest' ? '#2F6F3E' : '#3C8A38';
-    for (let tier = 0; tier < 3; tier++) {
-      const baseY = (0.68 + tier * 0.46) * s;
-      const halfW = (0.72 - tier * 0.15) * s;
-      const topY = baseY + 0.78 * s;
-      ctx.beginPath();
-      ctx.moveTo(-halfW, baseY);
-      ctx.lineTo(0, topY);
-      ctx.lineTo(halfW, baseY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (prop.kind === 'bush') {
-    ctx.rotate(slopeAngle * 0.65);
-    ctx.fillStyle = '#4CA635';
-    ctx.strokeStyle = '#1E2914';
-    ctx.lineWidth = 0.03;
-    ctx.beginPath();
-    ctx.arc(-0.24 * s, 0.16 * s, 0.25 * s, 0, Math.PI * 2);
-    ctx.arc(0.05 * s, 0.26 * s, 0.32 * s, 0, Math.PI * 2);
-    ctx.arc(0.33 * s, 0.15 * s, 0.23 * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (prop.kind === 'cactus') {
-    ctx.rotate(slopeAngle * 0.15);
-    ctx.fillStyle = '#3B9648';
-    ctx.strokeStyle = '#1D3319';
-    ctx.lineWidth = 0.03;
-    ctx.beginPath();
-    ctx.roundRect(-0.12 * s, -0.10, 0.24 * s, 1.26 * s, 0.1 * s);
-    ctx.roundRect(-0.39 * s, 0.46 * s, 0.29 * s, 0.16 * s, 0.07 * s);
-    ctx.roundRect(-0.39 * s, 0.46 * s, 0.16 * s, 0.44 * s, 0.07 * s);
-    ctx.roundRect(0.10 * s, 0.58 * s, 0.27 * s, 0.15 * s, 0.07 * s);
-    ctx.roundRect(0.22 * s, 0.58 * s, 0.15 * s, 0.38 * s, 0.07 * s);
-    ctx.fill();
-    ctx.stroke();
-  } else if (prop.kind === 'rock' || prop.kind === 'crater') {
-    ctx.rotate(slopeAngle * 0.78);
-    ctx.fillStyle = stageId === 'forest' ? '#5E685C' : stageId === 'moon' ? '#64748B' : '#9A6F44';
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 0.028;
-    ctx.beginPath();
-    ctx.ellipse(0, 0.08 * s, 0.42 * s, 0.23 * s, 0, 0, Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   }
-
   ctx.restore();
 }
 
@@ -1479,7 +1352,21 @@ function drawArticulatedJamshidRagdoll(
   parts: Record<string, RagdollPartSprite | null>,
   timeSec: number
 ): void {
-  const limbs = snap.ragdollLimbs;
+  // Reconstruct each chain from a shared joint after interpolation. Solver
+  // error at impact must not become a visible gap between sleeves and wrists.
+  const raw=snap.ragdollLimbs;
+  const link=(part:RagdollLimbTransform,start:Vec2Point):RagdollLimbTransform=>({
+    ...part,start,end:{x:start.x+Math.cos(part.angle)*part.length,y:start.y+Math.sin(part.angle)*part.length}
+  });
+  let limbs=raw;
+  if(raw){
+    const upperArm=link(raw.upperArm,ragLocalToWorld(snap.torsoPos,snap.torsoAngle,.03,.40));
+    const leftUpperArm=link(raw.leftUpperArm??raw.upperArm,ragLocalToWorld(snap.torsoPos,snap.torsoAngle,.01,.38));
+    const thigh=link(raw.thigh,snap.pelvisPos);
+    const leftThigh=link(raw.leftThigh??raw.thigh,ragLocalToWorld(snap.pelvisPos,snap.pelvisAngle,-.02,.01));
+    limbs={upperArm,leftUpperArm,thigh,leftThigh,forearm:link(raw.forearm,upperArm.end),
+      leftForearm:link(raw.leftForearm??raw.forearm,leftUpperArm.end),shin:link(raw.shin,thigh.end),leftShin:link(raw.leftShin??raw.shin,leftThigh.end)};
+  }
   const hasSpriteParts =
     Boolean(parts.torso_jacket) &&
     Boolean(parts.head_base) &&
@@ -1747,7 +1634,8 @@ export function renderMotorcycleScene(
   timeSec: number,
   sprites: CustomMotoSpriteBundle = getSharedCustomMotoSprites(),
   bikeId: PlayableBikeId = 'cross125',
-  compression = 0
+  compression = 0,
+  reduceMotion = false
 ): void {
   const stage = STAGES[snap.stageId] ?? STAGES.countryside;
 
@@ -1759,7 +1647,7 @@ export function renderMotorcycleScene(
   const anchorScreenY = height * (camera.anchorYFrac ?? 0.56) + camera.shakeY;
 
   // 1. Cached Sky + Batched Clouds + 3-Layer Parallax Hills
-  drawParallaxBackground(ctx, width, height, camera, snap.stageId, timeSec);
+  drawParallaxBackground(ctx, width, height, camera, snap.stageId, reduceMotion ? 0 : timeSec);
 
   // Enter world-space Y-up transform (1 unit = 1 meter)
   ctx.save();
@@ -1813,238 +1701,33 @@ export function renderMotorcycleScene(
       depth.addColorStop(1,'rgba(14,12,25,.89)');
       ctx.fillStyle=depth;
       ctx.fill();
-      if(snap.stageId==='forest'||snap.stageId==='countryside'){
-        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.3,'#243a2d',.3);
-        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.25,'#799939',.19);
-        strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,-.24,'#b7ce57',.06);
+      const paved=snap.stageId==='tehran'||snap.stageId==='countryside';
+      const dry=snap.stageId==='desert';
+      const urban=snap.stageId==='tehran';
+      const band=(level:number,color:string,thickness:number)=>strokeTerrainRibbon(ctx,terrain,startIdx,endIdx,level,color,thickness);
+      ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+      // Exposed strata, aggregate base, shoulder and riding surface.
+      band(-.68,'#160e192f',.86);
+      band(-.5,dry?'#8f4b2d':urban?'#3b3942':'#483b32',.55);
+      band(-.32,dry?'#c37a42':urban?'#686872':'#705b40',.47);
+      band(-.22,dry?'#e6a357':urban?'#93969a':'#526431',.35);
+      band(-.18,dry?'#fccc7d':urban?'#434552':'#9da44b',.19);
+      band(-.05,stage.surfaceOutline,.32);
+      band(-.015,stage.surfaceColor,.285);
+      band(.105,stage.surfaceHighlight,.048);
+      band(-.11,'#100e183f',.065);
+      if(paved){
+        band(.055,urban?'#ffd345':'#e8c67d',.026);
+        ctx.lineCap='butt';ctx.beginPath();
+        traceWorldSpaceRoadDashes(ctx,terrain,startIdx,endIdx,-.028);
+        ctx.strokeStyle='#f9f5e4';ctx.lineWidth=.047;ctx.stroke();
+      }else{
+        band(.009,dry?'#b76d345e':'#683b2470',.075);
+        ctx.setLineDash([.17,.26,.05,.34]);
+        ctx.lineDashOffset=terrain[startIdx].x;
+        band(-.065,'#ffda9277',.035);
       }
-      // Subtle subsurface shadow band, embankment ballast & top roadbed layering
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-
-      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.55, 'rgba(0, 0, 0, 0.12)', 0.50);
-      strokeTerrainRibbon(
-        ctx,
-        terrain,
-        startIdx,
-        endIdx,
-        -0.29,
-        snap.stageId === 'tehran'
-          ? 'rgba(118, 126, 138, 0.32)'
-          : snap.stageId === 'desert'
-            ? 'rgba(184, 116, 52, 0.30)'
-            : snap.stageId === 'forest'
-              ? 'rgba(72, 52, 32, 0.36)'
-              : 'rgba(148, 134, 114, 0.28)',
-        0.22
-      );
-      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.20, 'rgba(0, 0, 0, 0.25)', 0.22);
-
-      // Thick stage-distinct road/ground surface crust
-      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.06, stage.surfaceOutline, 0.36);
-      strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.02, stage.surfaceColor, 0.26);
-
-      if (snap.stageId === 'countryside' || snap.stageId === 'tehran') {
-        // Worn central tire-track band & upper road shoulder lip
-        strokeTerrainRibbon(
-          ctx,
-          terrain,
-          startIdx,
-          endIdx,
-          -0.045,
-          snap.stageId === 'tehran' ? 'rgba(22, 25, 32, 0.34)' : 'rgba(34, 38, 44, 0.28)',
-          0.11
-        );
-        strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, 0.052, stage.surfaceHighlight, 0.066);
-        // Crisp warm fog-line / highway edge stripe
-        strokeTerrainRibbon(
-          ctx,
-          terrain,
-          startIdx,
-          endIdx,
-          0.022,
-          snap.stageId === 'tehran' ? 'rgba(250, 204, 21, 0.78)' : 'rgba(245, 200, 108, 0.56)',
-          0.025
-        );
-
-        // World-space anchored dashed white asphalt lane markings (invariant when camera moves)
-        ctx.save();
-        ctx.lineCap = 'butt';
-        ctx.beginPath();
-        traceWorldSpaceRoadDashes(ctx, terrain, startIdx, endIdx, -0.015);
-        ctx.strokeStyle =
-          snap.stageId === 'tehran' ? 'rgba(255, 252, 240, 0.90)' : 'rgba(248, 250, 252, 0.84)';
-        ctx.lineWidth = snap.stageId === 'tehran' ? 0.048 : 0.044;
-        ctx.stroke();
-
-        // Batched world-space cat's-eye road reflectors & asphalt expansion seams
-        const studPeriodM = ROAD_DASH_PERIOD_M * 4;
-        const studStart = Math.floor(viewLeft / studPeriodM) - 1;
-        const studEnd = Math.ceil(viewRight / studPeriodM) + 1;
-        ctx.fillStyle = snap.stageId === 'tehran' ? '#FCD34D' : '#FDE68A';
-        ctx.beginPath();
-        for (let sIdx = studStart; sIdx <= studEnd; sIdx++) {
-          const sx = sIdx * studPeriodM - 0.36;
-          if (sx < viewLeft - 0.5 || sx > viewRight + 0.5) continue;
-          sampleTerrainArrayYAndSlope(terrain, sx, SCRATCH_SAMPLE);
-          const sy = SCRATCH_SAMPLE.y - 0.015;
-          ctx.moveTo(sx + 0.036, sy);
-          ctx.arc(sx, sy, 0.036, 0, Math.PI * 2);
-        }
-        ctx.fill();
-
-        const seamStepM = 3.2;
-        const seamStart = Math.floor(viewLeft / seamStepM) - 1;
-        const seamEnd = Math.ceil(viewRight / seamStepM) + 1;
-        ctx.strokeStyle = 'rgba(20, 24, 28, 0.42)';
-        ctx.lineWidth = 0.024;
-        ctx.beginPath();
-        for (let cm = seamStart; cm <= seamEnd; cm++) {
-          const cx = cm * seamStepM + (snap.stageId === 'tehran' ? 0 : 0.45);
-          if (cx < viewLeft - 0.5 || cx > viewRight + 0.5) continue;
-          sampleTerrainArrayYAndSlope(terrain, cx, SCRATCH_SAMPLE);
-          const sy = SCRATCH_SAMPLE.y;
-          ctx.moveTo(cx, sy + 0.068);
-          ctx.lineTo(cx - Math.sin(SCRATCH_SAMPLE.slope) * 0.14, sy - 0.09);
-        }
-        ctx.stroke();
-        ctx.restore();
-      } else {
-        // Desert sand ripples / Forest mossy trail wear & top rim
-        if (snap.stageId === 'desert') {
-          strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.09, 'rgba(138, 72, 24, 0.32)', 0.11);
-        } else if (snap.stageId === 'forest') {
-          strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, -0.035, 'rgba(116, 82, 48, 0.42)', 0.11);
-        }
-        strokeTerrainRibbon(ctx, terrain, startIdx, endIdx, 0.048, stage.surfaceHighlight, 0.068);
-
-        // World-space anchored sand wind-ripples (Lut) or draping woodland moss scallops (Forest)
-        const featStepM = snap.stageId === 'desert' ? 1.85 : 1.55;
-        const fStart = Math.floor(viewLeft / featStepM) - 1;
-        const fEnd = Math.ceil(viewRight / featStepM) + 1;
-        if (snap.stageId === 'desert') {
-          ctx.strokeStyle = 'rgba(255, 241, 200, 0.42)';
-          ctx.lineWidth = 0.022;
-          ctx.beginPath();
-          for (let fi = fStart; fi <= fEnd; fi++) {
-            const fx = fi * featStepM;
-            if (fx < viewLeft - 0.5 || fx > viewRight + 0.5) continue;
-            sampleTerrainArrayYAndSlope(terrain, fx, SCRATCH_SAMPLE);
-            const fy = SCRATCH_SAMPLE.y + 0.005;
-            const cs = Math.cos(SCRATCH_SAMPLE.slope);
-            const sn = Math.sin(SCRATCH_SAMPLE.slope);
-            ctx.moveTo(fx - 0.28 * cs, fy - 0.28 * sn);
-            ctx.lineTo(fx + 0.28 * cs, fy + 0.28 * sn);
-          }
-          ctx.stroke();
-        } else if (snap.stageId === 'forest') {
-          ctx.fillStyle = '#4A8B34';
-          ctx.beginPath();
-          for (let fi = fStart; fi <= fEnd; fi++) {
-            const h = Math.sin(fi * 91.7 + 14.3) * 43758.5;
-            const frac = h - Math.floor(h);
-            const fx = fi * featStepM + (frac - 0.5) * 0.4;
-            if (fx < viewLeft - 0.5 || fx > viewRight + 0.5) continue;
-            sampleTerrainArrayYAndSlope(terrain, fx, SCRATCH_SAMPLE);
-            const rad = 0.08 + frac * 0.07;
-            ctx.moveTo(fx + rad, SCRATCH_SAMPLE.y - 0.04);
-            ctx.arc(fx, SCRATCH_SAMPLE.y - 0.04, rad, Math.PI, Math.PI * 2);
-          }
-          ctx.fill();
-        }
-      }
-
-      // Strictly World-Space Anchored Grass Tufts / Roadside Pebbles batched into ONE path
-      if (snap.stageId !== 'tehran') {
-        const spacingM = 2.25;
-        const kStart = Math.floor(viewLeft / spacingM) - 1;
-        const kEnd = Math.ceil(viewRight / spacingM) + 1;
-        const isGrassy = snap.stageId === 'countryside' || snap.stageId === 'forest';
-
-        ctx.fillStyle =
-          snap.stageId === 'forest'
-            ? '#64A338'
-            : snap.stageId === 'countryside'
-              ? '#5BA832'
-              : snap.stageId === 'desert'
-                ? '#C68B41'
-                : '#64748B';
-        ctx.strokeStyle = stage.surfaceOutline;
-        ctx.lineWidth = isGrassy ? 0.022 : 0.02;
-        ctx.beginPath();
-
-        for (let k = kStart; k <= kEnd; k++) {
-          const h1 = Math.sin(k * 127.1 + 311.7) * 43758.5453123;
-          const f1 = h1 - Math.floor(h1);
-          const worldX = k * spacingM + (f1 - 0.5) * spacingM * 0.55;
-          if (worldX < viewLeft - 0.5 || worldX > viewRight + 0.5) continue;
-
-          const h2 = Math.sin(k * 269.5 + 183.3) * 43758.5453123;
-          const sc = 0.78 + (h2 - Math.floor(h2)) * 0.52;
-
-          sampleTerrainArrayYAndSlope(terrain, worldX, SCRATCH_SAMPLE);
-          const gy = SCRATCH_SAMPLE.y + 0.02;
-          const rot = SCRATCH_SAMPLE.slope * 0.72;
-          const cs = Math.cos(rot);
-          const sn = Math.sin(rot);
-
-          if (isGrassy) {
-            const variant = Math.abs(k) % 3;
-            const pt = (lx: number, ly: number, move: boolean) => {
-              const wx = worldX + lx * cs - ly * sn;
-              const wy = gy + lx * sn + ly * cs;
-              if (move) ctx.moveTo(wx, wy);
-              else ctx.lineTo(wx, wy);
-            };
-            if (variant === 0) {
-              pt(-0.15 * sc, -0.02, true);
-              pt(-0.08 * sc, 0.20 * sc, false);
-              pt(-0.01 * sc, 0.08 * sc, false);
-              pt(0.06 * sc, 0.24 * sc, false);
-              pt(0.15 * sc, -0.02, false);
-            } else if (variant === 1) {
-              pt(-0.18 * sc, -0.02, true);
-              pt(-0.12 * sc, 0.16 * sc, false);
-              pt(-0.04 * sc, 0.07 * sc, false);
-              pt(0.02 * sc, 0.25 * sc, false);
-              pt(0.08 * sc, 0.08 * sc, false);
-              pt(0.15 * sc, 0.18 * sc, false);
-              pt(0.18 * sc, -0.02, false);
-            } else {
-              pt(-0.13 * sc, -0.02, true);
-              pt(-0.04 * sc, 0.22 * sc, false);
-              pt(0.03 * sc, 0.10 * sc, false);
-              pt(0.11 * sc, 0.19 * sc, false);
-              pt(0.14 * sc, -0.02, false);
-            }
-            ctx.closePath();
-          } else {
-            ctx.moveTo(worldX + 0.11 * sc, gy + 0.01);
-            ctx.ellipse(worldX, gy + 0.01, 0.11 * sc, 0.055 * sc, rot, 0, Math.PI);
-            ctx.closePath();
-          }
-        }
-        ctx.fill();
-        ctx.stroke();
-
-        // Subtle batched roadside wildflowers on Chalous & Forest grass tufts
-        if (isGrassy) {
-          ctx.fillStyle = snap.stageId === 'countryside' ? '#FBBF24' : '#F87171';
-          ctx.beginPath();
-          for (let k = kStart; k <= kEnd; k++) {
-            if (Math.abs(k) % 3 !== 1) continue;
-            const h1 = Math.sin(k * 127.1 + 311.7) * 43758.5453123;
-            const f1 = h1 - Math.floor(h1);
-            const worldX = k * spacingM + (f1 - 0.5) * spacingM * 0.55;
-            if (worldX < viewLeft - 0.5 || worldX > viewRight + 0.5) continue;
-            sampleTerrainArrayYAndSlope(terrain, worldX, SCRATCH_SAMPLE);
-            const fy = SCRATCH_SAMPLE.y + 0.21;
-            ctx.moveTo(worldX + 0.032, fy);
-            ctx.arc(worldX, fy, 0.032, 0, Math.PI * 2);
-          }
-          ctx.fill();
-        }
-      }
+      ctx.restore();
     }
   }
 

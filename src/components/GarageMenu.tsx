@@ -8,9 +8,9 @@ import {
   ChevronsLeft,
   MapPin,
   Trophy,
-  Warehouse,
   Wrench,
-  X,
+  Bike,
+  Gift,
   LockKeyhole,
   Check,
   Star,
@@ -50,9 +50,10 @@ interface Props {
   onBuyBike: (id: PlayableBikeId) => boolean;
   onBuyUpgrade: (id: PlayableBikeId, key: UpgradeKey) => void;
   onStartRun: () => void;
+  onRedeem: () => void;
   onToggleSound: () => void;
 }
-const pictures = ["/cross.webp", "/beast.webp", "/sport.webp"];
+const pictures = ["/cross-lite.webp", "/beast-lite.webp", "/sport-lite.webp"];
 const titles = {
   stage: "انتخاب مسیر",
   bikes: "موتورهای من",
@@ -71,6 +72,7 @@ function Coin() {
 }
 export function GarageMenu(p: Props) {
   const d = p.saveData;
+  const [code, setCode] = useState("");
   const [panel, open] = useState<keyof typeof titles | null>(
     p.initialTab === "stage" ? "stage" : null,
   );
@@ -137,128 +139,130 @@ export function GarageMenu(p: Props) {
           getSharedAudioManager().playUiClick();
       }}
     >
-      <div className="horizon" />
-      <div className="sparks">
-        {Array.from({ length: 20 }, (_, i) => (
-          <i
-            key={i}
-            style={{
-              left: `${i * 5}%`,
-              bottom: `${(i * 17) % 43}%`,
-              animationDelay: `-${i * 0.73}s`,
-            }}
-          />
-        ))}
-      </div>
-      <h1 className="mark">
-        <span>جمشید</span> <b>موتوری</b>
-      </h1>
-      <div className="tools" dir="ltr">
-        <button aria-label="تنظیمات" onClick={() => open("settings")}>
-          <Settings />
-        </button>
-        <button
-          aria-label="صدای بازی"
-          aria-pressed={!d.soundMuted}
-          onClick={p.onToggleSound}
-        >
-          {d.soundMuted ? <VolumeX /> : <Volume2 />}
-        </button>
-        <div className="cash">
-          <Coin />
-          {fa(d.coins)}
-        </div>
-      </div>
-      <nav>
-        {(
-          [
-            ["bikes", Warehouse, "موتورها"],
-            ["up", Wrench, "ارتقا"],
-            ["scores", Trophy, "رکوردها"],
-          ] as const
-        ).map(([key, Icon, label]) => (
-          <button key={key} onClick={() => open(key)}>
-            <Icon />
-            {label}
-          </button>
-        ))}
-      </nav>
-      <div
-        className="showroom"
-        onPointerDown={(e) => {
-          start.current = e.clientX;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerUp={(e) => {
-          let dx = e.clientX - start.current;
-          if (Math.abs(dx) > 38) view(index - Math.sign(dx));
-        }}
-      >
-        <div className="shadowBike" />
-        <img key={id} draggable={false} src={pictures[index]} alt={name(id)} />
-      </div>
-      <div className="bikeSelect" dir="ltr">
-        <button aria-label="موتور قبلی" onClick={() => view(index - 1)}>
-          <ChevronLeft />
-        </button>
-        <div>
-          <strong dir="rtl">
-            {!owned && <LockKeyhole />}
-            {name(id)}
-          </strong>
-          <div className="dots">
-            {ids.map((v, i) => (
-              <button
-                aria-label={name(v)}
-                key={v}
-                className={i === index ? "chosen" : ""}
-                onClick={() => view(i)}
+      {!panel && (
+        <>
+          <div className="horizon" />
+          <div className="sparks">
+            {Array.from({ length: 20 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${i * 5}%`,
+                  bottom: `${(i * 17) % 43}%`,
+                  animationDelay: `-${i * 0.73}s`,
+                }}
               />
             ))}
           </div>
-        </div>
-        <button aria-label="موتور بعدی" onClick={() => view(index + 1)}>
-          <ChevronRight />
-        </button>
-      </div>
-      <button
-        className="track"
-        onClick={() => open("stage")}
-        style={{
-          backgroundImage: `linear-gradient(90deg,#10121ace,transparent 33%,#13151dda 80%), url(${stage.previewImageUrl})`,
-        }}
-      >
-        <span>
-          <small>
-            <MapPin />
-            انتخاب مسیر
-          </small>
-          {stage.name}
-        </span>
-        <ChevronLeft />
-      </button>
-      <button className="go" onClick={play}>
-        <span>
-          {owned
-            ? "شروع بازی"
-            : bike.playable
-              ? `خرید • ${fa(bike.price)}`
-              : "به‌زودی"}
-        </span>
-        {owned ? <ChevronsLeft /> : <LockKeyhole />}
-      </button>
+          <h1 className="mark">
+            <span>جمشید</span> <b>موتوری</b>
+          </h1>
+          <div className="tools" dir="ltr">
+            <button aria-label="تنظیمات" onClick={() => open("settings")}>
+              <Settings />
+            </button>
+            <button
+              aria-label="صدای بازی"
+              aria-pressed={!d.soundMuted}
+              onClick={p.onToggleSound}
+            >
+              {d.soundMuted ? <VolumeX /> : <Volume2 />}
+            </button>
+            <div className="cash">
+              <Coin />
+              {fa(d.coins)}
+            </div>
+          </div>
+          <nav>
+            {(
+              [
+                ["bikes", Bike, "موتورها"],
+                ["up", Wrench, "ارتقا"],
+                ["scores", Trophy, "رکوردها"],
+              ] as const
+            ).map(([key, Icon, label]) => (
+              <button key={key} onClick={() => open(key)}>
+                <Icon />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div
+            className="showroom"
+            onPointerDown={(e) => {
+              start.current = e.clientX;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              let dx = e.clientX - start.current;
+              if (Math.abs(dx) > 38) view(index - Math.sign(dx));
+            }}
+          >
+            <div className="shadowBike" />
+            <img
+              key={id}
+              draggable={false}
+              src={pictures[index]}
+              alt={name(id)}
+            />
+          </div>
+          <div className="bikeSelect" dir="ltr">
+            <button aria-label="موتور قبلی" onClick={() => view(index - 1)}>
+              <ChevronLeft />
+            </button>
+            <div>
+              <strong dir="rtl">
+                {!owned && <LockKeyhole />}
+                {name(id)}
+              </strong>
+              <div className="dots">
+                {ids.map((v, i) => (
+                  <button
+                    aria-label={name(v)}
+                    key={v}
+                    className={i === index ? "chosen" : ""}
+                    onClick={() => view(i)}
+                  />
+                ))}
+              </div>
+            </div>
+            <button aria-label="موتور بعدی" onClick={() => view(index + 1)}>
+              <ChevronRight />
+            </button>
+          </div>
+          <button className="track" onClick={() => open("stage")}>
+            <img src={stage.previewImageUrl} alt="" />
+            <span>
+              <small>
+                <MapPin />
+                انتخاب مسیر
+              </small>
+              {stage.name}
+            </span>
+            <ChevronLeft />
+          </button>
+          <button className="go" onClick={play}>
+            <span>
+              {owned
+                ? "شروع بازی"
+                : bike.playable
+                  ? `خرید • ${fa(bike.price)}`
+                  : "به‌زودی"}
+            </span>
+            {owned ? <ChevronsLeft /> : <LockKeyhole />}
+          </button>
+        </>
+      )}
       {panel && (
-        <div className="veil" onClick={() => open(null)}>
+        <div className={`page ${panel}`}>
           <section
-            role="dialog"
-            aria-modal="true"
             aria-label={titles[panel]}
             key={panel}
             onClick={(e) => e.stopPropagation()}
           >
             <header>
-              <button autoFocus aria-label="بستن" onClick={() => open(null)}>
-                <X />
+              <button autoFocus aria-label="بازگشت" onClick={() => open(null)}>
+                <ChevronRight />
               </button>
               <h2>{titles[panel]}</h2>
               <span>
@@ -267,6 +271,17 @@ export function GarageMenu(p: Props) {
               </span>
             </header>
             <div className="sheet">
+              {panel === "up" && (
+                <div className="tunePhoto">
+                  <img src={pictures[index]} alt={name(id)} />
+                </div>
+              )}
+              {panel === "scores" && (
+                <h3>
+                  <Trophy />
+                  بهترین مسافت هر مسیر
+                </h3>
+              )}
               {(panel === "stage" || panel === "scores") &&
                 roads.map((s) => {
                   const k = s.id as PlayableStageId;
@@ -465,6 +480,40 @@ export function GarageMenu(p: Props) {
                     کیبورد: راست و چپ برای گاز و ترمز، P برای مکث و R برای شروع
                     دوباره.
                   </p>
+                  <form
+                    className="row redeem"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (d.referralUsed)
+                        return notify("جایزه قبلاً دریافت شده");
+                      if (code.trim() !== "MiRO")
+                        return notify("کد معرف درست نیست");
+                      p.onRedeem();
+                      setCode("");
+                      notify("۱٬۰۰۰٬۰۰۰ سکه به حسابت اضافه شد");
+                    }}
+                  >
+                    <Gift />
+                    <label htmlFor="referral">کد معرف</label>
+                    {d.referralUsed ? (
+                      <b>
+                        جایزه دریافت شد <Check />
+                      </b>
+                    ) : (
+                      <>
+                        <input
+                          id="referral"
+                          dir="ltr"
+                          value={code}
+                          onChange={(e) => setCode(e.target.value)}
+                          placeholder="کد را وارد کن"
+                          maxLength={32}
+                          autoComplete="off"
+                        />
+                        <button>ثبت کد</button>
+                      </>
+                    )}
+                  </form>
                 </>
               )}
             </div>
