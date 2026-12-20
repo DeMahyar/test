@@ -241,12 +241,14 @@ export function getSharedCustomMotoSprites(): CustomMotoSpriteBundle {
   manager.subscribe(() => {
     const prevReady = bundle.ready;
     const prevB2 = bundle.bikes.desert_beast.ready;
+    const prevSuzuki = bundle.bikes.suzuki1000.ready;
     const prevShowcase = bundle.showcaseReady;
     const prevRag = bundle.ragdollReady;
     syncFromCache();
     if (
       bundle.ready !== prevReady ||
       bundle.bikes.desert_beast.ready !== prevB2 ||
+      bundle.bikes.suzuki1000.ready !== prevSuzuki ||
       bundle.showcaseReady !== prevShowcase ||
       bundle.ragdollReady !== prevRag
     ) {

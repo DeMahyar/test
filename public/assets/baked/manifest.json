@@ -207,7 +207,7 @@
           "height": 824,
           "nativeWidth": 1200,
           "nativeHeight": 824,
-          "bytes": 120682
+          "bytes": 134264
         },
         "wheel": {
           "url": "/assets/baked/moto/sport_wheel.webp",
@@ -215,7 +215,7 @@
           "height": 400,
           "nativeWidth": 400,
           "nativeHeight": 400,
-          "bytes": 30848
+          "bytes": 34662
         },
         "rearSwingarm": {
           "url": "/assets/baked/moto/bike1_rear_swingarm.webp",
@@ -251,7 +251,7 @@
           "height": 233,
           "nativeWidth": 2002,
           "nativeHeight": 1373,
-          "bytes": 21238
+          "bytes": 30376
         }
       }
     }

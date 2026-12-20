@@ -12,6 +12,7 @@ export type { PlayableBikeId };
 export type ShowcaseBikeId = PlayableBikeId | 'suzuki1000';
 
 export const DESERT_BEAST_PRICE = 25000;
+export const SUZUKI_1000_PRICE = 50000;
 
 export interface BikePhysicsProfile {
   chassisMass: number; // kg (Bike 1 = 80, Bike 2 = 96 = 1.2x)
@@ -51,7 +52,7 @@ export interface ShowcaseBikeMeta {
 export const BIKE_CATALOG: Record<PlayableBikeId, BikeDefinition> = {
   suzuki1000: {
     id:'suzuki1000', name:'سوزوکی ۱۰۰۰', shortName:'سوزوکی ۱۰۰۰',
-    subtitle:'کلاس: سوپراسپرت ۱۰۰۰', price:0, playable:true, defaultOwned:true,
+    subtitle:'کلاس: سوپراسپرت ۱۰۰۰', price:SUZUKI_1000_PRICE, playable:true, defaultOwned:false,
     physics:{ chassisMass:108, rearMotorTorqueBonus:155, maxWheelSpeedBonus:16,
       frontForkFreqBonus:1.12, frontForkDampingBonus:.18, frontForkTravelBonus:-.058,
       rearShockFreqBonus:1.05, rearShockDampingBonus:.16, rearSwingarmLimitDeg:22,

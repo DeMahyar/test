@@ -10,7 +10,7 @@ import type {
   PhysicsConfig,
   TelemetrySnapshot,
 } from '../physics/types';
-import { renderMotorcycleScene, VisualFXPool, type CameraState } from './motoRenderer';
+import { loadPanorama, prepareRaceArt, renderMotorcycleScene, VisualFXPool, type CameraState } from './motoRenderer';
 import { getSharedCustomMotoSprites } from '../assets/customSpriteLoader';
 import { getSharedUiSprites, type UiSpriteBundle } from '../assets/uiSpriteLoader';
 import { speedToNeedleAngleDeg } from '../assets/uiSpriteProcessor';
@@ -253,7 +253,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     traumaRef.current = 0;
     fxRef.current.clear();
     world.setStage(stageId, config);
-    if(race)world.settleOnGrid();
+    loadPanorama(stageId);
+    if(race){prepareRaceArt();world.settleOnGrid();}
     raceRef.current=race?new Race(stageId):null;
     const snap = world.getRenderSnapshot(false);
     const camCfg = layoutMetricsRef.current.camera;
@@ -277,7 +278,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     const audio = getSharedAudioManager();
     audio.playEngineStart();
     triggerJamshidReaction('start');
-  }, [stageId, bikeId, resetSignal]);
+  }, [stageId, bikeId, race, resetSignal]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -287,7 +288,8 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
 
     const world = new MotorcycleWorld(config, stageIdRef.current);
     worldRef.current = world;
-    if(race)world.settleOnGrid();
+    loadPanorama(stageIdRef.current);
+    if(race){prepareRaceArt();world.settleOnGrid();}
     raceRef.current=race?new Race(stageIdRef.current):null;
     const customSprites = getSharedCustomMotoSprites();
     const unsubSprites = customSprites.subscribe(() => {
@@ -376,11 +378,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
     let accumulator = 0;
     let smoothedAngleDeg = -90;
     const FIXED_DT = 1 / 60;
-    const quality=localStorage.getItem('jm-quality') || 'auto';
+    const quality=localStorage.getItem('jm-quality') || 'hd';
     const still=localStorage.getItem('jm-still')==='true'||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const nativeScale=window.devicePixelRatio || 1;
-    const ceiling=Math.min(nativeScale,1.5);
-    let renderScale=quality==='hd'?Math.min(nativeScale,2):quality==='fast'?Math.min(nativeScale,1):ceiling;
+    // Keep the physics viewport in CSS pixels, even when supersampling the artwork.
+    let scalePenalty = 0;
     let compression=0, springSpeed=0;
     let samples=0, slowFrames=0, stableWindows=0, rush=0;
 
@@ -648,6 +649,10 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           accumulator -= FIXED_DT;
           substeps++;
         }
+        // Prevent spiral catch-up bursts after transient mobile WebView frame hitches
+        if (substeps === 4 && accumulator >= FIXED_DT) {
+          accumulator = FIXED_DT * 0.5;
+        }
         physDurationMs = performance.now() - physT0;
 
         const events = world.drainEvents();
@@ -855,19 +860,26 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         paintHudRefs(telNow, now);
       }
 
+      const viewW = viewportSizeRef.current.width;
+      const viewH = viewportSizeRef.current.height;
+      const nativeScale = Math.max(1, window.devicePixelRatio || 1);
+      const budget = quality === 'hd' ? 8294400 : 4194304;
+      const ceiling = quality === 'fast' ? 1 : Math.max(1, Math.min(
+        Math.max(quality === 'hd' ? 1.5 : 1.25, nativeScale), 3,
+        Math.sqrt(budget / (viewW * viewH)), 8192 / Math.max(viewW, viewH)
+      ));
+      const autoFloor = Math.min(ceiling, Math.max(1.25, Math.min(nativeScale, 1.5)));
       // Hysteresis prevents repeated canvas resets around the frame budget.
       if(quality==='auto'&&!isPaused){
         if(frameIntervalMs>23)slowFrames++;
         if(++samples===90){
           stableWindows=slowFrames<4?stableWindows+1:0;
-          if(slowFrames>24)renderScale=Math.max(Math.min(.8,ceiling),renderScale-.25);
-          else if(stableWindows>=4){renderScale=Math.min(ceiling,renderScale+.25);stableWindows=0}
+          if(slowFrames>24)scalePenalty=Math.min(Math.max(0,ceiling-autoFloor),scalePenalty+.25);
+          else if(stableWindows>=4){scalePenalty=Math.max(0,scalePenalty-.25);stableWindows=0}
           samples=slowFrames=0;
         }
       }
-      const viewW = viewportSizeRef.current.width;
-      const viewH = viewportSizeRef.current.height;
-      const dpr = renderScale;
+      const dpr = quality === 'auto' ? Math.max(autoFloor, ceiling - scalePenalty) : Math.max(1, ceiling - scalePenalty);
       const targetW = Math.max(1, Math.round(viewW * dpr));
       const targetH = Math.max(1, Math.round(viewH * dpr));
       const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;
@@ -881,7 +893,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
         dirtyWhilePausedRef.current = false;
         const rendT0 = performance.now();
         ctx.save();
-        ctx.scale(dpr, dpr);
+        ctx.scale(targetW / viewW, targetH / viewH);
         const snap = snapForFrame ?? world.getRenderSnapshot(false);
         const bestDist = bestDistanceRef.current;
         let bestGroundY = 0;
@@ -894,6 +906,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           }
           bestGroundY = bc.y;
         }
+        const renderAlpha = isPaused ? 1 : Math.max(0, Math.min(1, accumulator / FIXED_DT));
         renderMotorcycleScene(
           ctx,
           viewW,
@@ -908,7 +921,7 @@ export const SimulationViewport: React.FC<SimulationViewportProps> = ({
           bikeIdRef.current,
           still?0:Math.min(.115,compression)+.034*rush+.009*Math.sin(elapsedSec*3.4),
           still,
-          contest?.visible(snap.chassisPos.x,Math.min(1,accumulator/FIXED_DT))
+          contest?.visible(snap.chassisPos.x,renderAlpha)
         );
         if(contest && raceHud.current){
           const text=`رتبه ${formatPersianNumber(contest.place)} از ۴   •   ${formatPersianNumber(contest.remaining)} متر تا پایان`;

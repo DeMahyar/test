@@ -25,7 +25,7 @@
   flex-direction: column;
   background:
     linear-gradient(#1f112355, #100d22cf),
-    url("/sunset-lite.webp") center/cover;
+    url("/sunset.jpg") center/cover;
 }
 .loadScreen h1 {
   position: relative;
@@ -216,7 +216,7 @@
 .horizon {
   background:
     linear-gradient(#16132626, transparent 34%, transparent 65%, #090917ae),
-    url("/sunset-lite.webp") center/100% 100%;
+    url("/sunset.jpg") center/100% 100%;
 }
 .sparks i {
   position: absolute;
@@ -481,7 +481,7 @@
 }
 .go {
   font-size: calc(2.75 * var(--u));
-  left: var(--edge);
+  right: var(--edge);
   width: 24%;
   border-radius: 0.46em;
   gap: 0.42em;
@@ -512,7 +512,7 @@
   transform: skew(6deg);
 }
 .track {
-  right: var(--edge);
+  left: var(--edge);
   width: 24%;
   padding: 0.38em;
   gap: 0.85em;
@@ -542,7 +542,7 @@
   overflow: auto;
   background:
     linear-gradient(115deg, #10111fef, #1c1926e6),
-    url("/sunset-lite.webp") center/cover fixed;
+    url("/sunset.jpg") center/cover fixed;
 }
 .page section {
   width: min(1150px, 92%);

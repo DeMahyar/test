@@ -383,7 +383,7 @@ export function createDefaultSaveData(): SaveGameData {
     selectedBikeId: 'cross125',
     ownedBikes: {
       cross125: true,
-      suzuki1000: true,
+      suzuki1000: false,
       desert_beast: false,
     },
     upgradesByBike: {
@@ -572,7 +572,9 @@ export function loadSaveData(): SaveGameData {
 
     const ownedBikes: Record<PlayableBikeId, boolean> = {
       cross125: true,
-      suzuki1000: true,
+      suzuki1000: Boolean(
+        storedOwned?.suzuki1000 ?? parsed.ownedBikes?.suzuki1000 ?? false
+      ),
       desert_beast: Boolean(
         storedOwned?.desert_beast ?? parsed.ownedBikes?.desert_beast ?? false
       ),
@@ -580,9 +582,11 @@ export function loadSaveData(): SaveGameData {
 
     const rawSelectedBike = storedSelectedBike ?? parsed.selectedBikeId;
     const selectedBikeId: PlayableBikeId =
-      rawSelectedBike === 'suzuki1000' ? 'suzuki1000' : rawSelectedBike === 'desert_beast' && ownedBikes.desert_beast
-        ? 'desert_beast'
-        : 'cross125';
+      rawSelectedBike === 'suzuki1000' && ownedBikes.suzuki1000
+        ? 'suzuki1000'
+        : rawSelectedBike === 'desert_beast' && ownedBikes.desert_beast
+          ? 'desert_beast'
+          : 'cross125';
 
     const parsedCoinsNum =
       storedCoins !== null && Number.isFinite(Number(storedCoins))

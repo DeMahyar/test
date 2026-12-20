@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Settings,
   Volume2,
+  Download,
   VolumeX,
   ChevronRight,
   ChevronLeft,
@@ -39,6 +40,7 @@ import {
 } from "../physics/bikes";
 import { formatPersianNumber as fa } from "../utils/persian";
 import { getSharedAudioManager } from "../audio/audioManager";
+import { prepareRaceArt } from "./motoRenderer";
 import "./garage.css";
 export type GarageViewTab = "garage" | "stage";
 interface Props {
@@ -53,10 +55,10 @@ interface Props {
   onRedeem: () => void;
   onToggleSound: () => void;
 }
-const pictures = ["/cross-lite.webp", "/beast-lite.webp", "/sport-lite.webp"];
+const pictures = ["/cross.webp", "/beast.webp", "/sport.webp"];
 const titles = {
   mode: "انتخاب حالت بازی",
-  stage: "انتخاب مسیر",
+  stage: "انتخاب جاده",
   bikes: "موتورهای من",
   up: "ارتقای موتور",
   scores: "رکوردها",
@@ -80,7 +82,7 @@ export function GarageMenu(p: Props) {
   const [index, setIndex] = useState(ids.indexOf(d.selectedBikeId));
   const [message, notify] = useState("");
   const [quality, setQuality] = useState(
-    () => localStorage.getItem("jm-quality") || "auto",
+    () => localStorage.getItem("jm-quality") || "hd",
   );
   const [still, setStill] = useState(
     () => localStorage.getItem("jm-still") === "true",
@@ -98,7 +100,7 @@ export function GarageMenu(p: Props) {
     if (d.ownedBikes[b]) p.onSelectBike(b);
   }
   function play() {
-    if (owned) open("mode");
+    if (owned) { prepareRaceArt(); open("mode"); }
     else if (d.coins < bike.price) notify("برای خرید این موتور سکه کافی نداری");
     else p.onBuyBike(id);
   }
@@ -235,7 +237,7 @@ export function GarageMenu(p: Props) {
             <span>
               <small>
                 <MapPin />
-                انتخاب مسیر
+                انتخاب جاده
               </small>
               {stage.name}
             </span>
@@ -455,9 +457,12 @@ export function GarageMenu(p: Props) {
                     >
                       <option value="auto">خودکار</option>
                       <option value="fast">روان</option>
-                      <option value="hd">بالا</option>
+                      <option value="hd">بالاترین</option>
                     </select>
                   </label>
+                  <a className="row" href="/jamshid-hd.zip" download>
+                    <Download /> دانلود تغییرات گیت‌هاب <b>ZIP</b>
+                  </a>
                   {document.fullscreenEnabled && (
                     <button
                       className="row"

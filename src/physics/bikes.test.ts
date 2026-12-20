@@ -5,6 +5,7 @@ import {
   computeBikePerformanceBars,
   DESERT_BEAST_PRICE,
   SHOWCASE_BIKE_ORDER,
+  SUZUKI_1000_PRICE,
 } from './bikes';
 import {
   applyBikePurchase,
@@ -15,19 +16,38 @@ import {
 } from './stages';
 import { MotorcycleWorld } from './motorcycleWorld';
 
-test('Motorcycle catalog configures Bike 1 free/owned, Bike 2 locked at 25,000 coins, and Suzuki 1000 playable', () => {
+test('Motorcycle catalog configures Bike 1 free/owned, Bike 2 locked at 25,000 coins, and Suzuki 1000 locked at 50,000 coins', () => {
   assert.deepEqual(SHOWCASE_BIKE_ORDER, ['cross125', 'desert_beast', 'suzuki1000']);
   assert.equal(BIKE_CATALOG.cross125.price, 0);
   assert.equal(BIKE_CATALOG.cross125.defaultOwned, true);
   assert.equal(BIKE_CATALOG.desert_beast.price, 25000);
   assert.equal(DESERT_BEAST_PRICE, 25000);
   assert.equal(BIKE_CATALOG.desert_beast.defaultOwned, false);
+  assert.equal(BIKE_CATALOG.suzuki1000.price, 50000);
+  assert.equal(SUZUKI_1000_PRICE, 50000);
+  assert.equal(BIKE_CATALOG.suzuki1000.defaultOwned, false);
 
   const save = createDefaultSaveData();
   assert.equal(save.selectedBikeId, 'cross125');
   assert.equal(save.ownedBikes.cross125, true);
-  assert.equal(save.ownedBikes.suzuki1000,true);
+  assert.equal(save.ownedBikes.suzuki1000, false);
   assert.equal(save.ownedBikes.desert_beast, false);
+});
+
+test('Purchasing Suzuki 1000 checks coin balance, deducts 50,000 coins, unlocks permanently, and selects it', () => {
+  const poor = { ...createDefaultSaveData(), coins: 49999 };
+  const failed = applyBikePurchase(poor, 'suzuki1000');
+  assert.equal(failed.purchased, false);
+  assert.equal(failed.next.coins, 49999);
+  assert.equal(failed.next.ownedBikes.suzuki1000, false);
+  assert.equal(failed.next.selectedBikeId, 'cross125');
+
+  const rich = { ...createDefaultSaveData(), coins: 65000 };
+  const ok = applyBikePurchase(rich, 'suzuki1000');
+  assert.equal(ok.purchased, true);
+  assert.equal(ok.next.coins, 15000);
+  assert.equal(ok.next.ownedBikes.suzuki1000, true);
+  assert.equal(ok.next.selectedBikeId, 'suzuki1000');
 });
 
 test('Purchasing Bike 2 checks coin balance, deducts 25,000 coins, unlocks permanently, and selects it', () => {

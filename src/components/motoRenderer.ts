@@ -558,14 +558,39 @@ function drawWheelFallback(
 }
 
 
-let panorama: HTMLImageElement | undefined;
-let panoramaId: StageId | undefined;
+const panoramaMap = new Map<StageId, HTMLImageElement>();
+let panoramaCache: { image: HTMLImageElement; surface: HTMLCanvasElement } | undefined;
+let hazeGradCache: { stageId: StageId; height: number; grad: CanvasGradient } | undefined;
+const mistSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function getMistSprite(tint: string): HTMLCanvasElement | null {
+  const existing = mistSpriteCache.get(tint);
+  if (existing) return existing;
+  if (typeof document === 'undefined') return null;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const mctx = c.getContext('2d');
+  if (!mctx) return null;
+  const r = size * 0.5;
+  const g = mctx.createRadialGradient(r, r, 0, r, r, r);
+  g.addColorStop(0, tint + '47');
+  g.addColorStop(1, tint + '00');
+  mctx.fillStyle = g;
+  mctx.fillRect(0, 0, size, size);
+  mistSpriteCache.set(tint, c);
+  return c;
+}
+
 export function loadPanorama(id:StageId){
-  if(id===panoramaId||id==='moon'||typeof Image==='undefined') return;
-  panoramaId=id;
-  panorama=new Image();
-  panorama.src=`/${id==='tehran'?'sunset':id}-lite.webp`;
-  void panorama.decode().catch(()=>{});
+  if(id==='moon'||typeof Image==='undefined') return;
+  if(panoramaMap.has(id)) return;
+  const img=new Image();
+  img.decoding='async';
+  img.src=`/${id==='tehran'?'sunset':id}.jpg`;
+  panoramaMap.set(id, img);
+  void img.decode().catch(()=>{});
 }
 
 function drawParallaxBackground(
@@ -579,9 +604,25 @@ function drawParallaxBackground(
   const stage = STAGES[stageId];
 
   loadPanorama(stageId);
-  if(panoramaId===stageId && panorama?.complete && panorama.naturalWidth){
+  const activePanorama = stageId === 'moon' ? undefined : panoramaMap.get(stageId);
+  if(activePanorama?.complete && activePanorama.naturalWidth){
     const h = height*(stageId==='tehran'?1.04:.81);
-    const w = Math.max(width,h*panorama.naturalWidth/panorama.naturalHeight);
+    const w = Math.max(width,h*activePanorama.naturalWidth/activePanorama.naturalHeight);
+    // Resample only when the scene or backing resolution changes.
+    const scale = ctx.getTransform().a;
+    const pw = Math.min(activePanorama.naturalWidth, Math.max(1, Math.ceil(w * scale)));
+    const ph = Math.min(activePanorama.naturalHeight, Math.max(1, Math.ceil(h * scale)));
+    if (panoramaCache?.image !== activePanorama || panoramaCache.surface.width !== pw || panoramaCache.surface.height !== ph) {
+      const surface = panoramaCache?.surface ?? document.createElement('canvas');
+      surface.width = pw;
+      surface.height = ph;
+      const layer = surface.getContext('2d', { alpha: false });
+      if (layer) {
+        layer.imageSmoothingQuality = 'high';
+        layer.drawImage(activePanorama, 0, 0, pw, ph);
+        panoramaCache = {image: activePanorama, surface};
+      }
+    }
     const top = -height*.052 + Math.tanh(camera.y*.075)*height*.048;
     const shift = camera.x * height*.009;
     const first = Math.floor(shift/w);
@@ -591,33 +632,36 @@ function drawParallaxBackground(
       ctx.save();
       ctx.translate(n*w-shift+(n%2?w:0),top);
       if(n%2)ctx.scale(-1,1);
-      ctx.drawImage(panorama,0,0,w+1,h);
+      ctx.drawImage(panoramaCache?.surface ?? activePanorama,0,0,w+1,h);
       ctx.restore();
     }
     // A narrow band of scattered light in the distance, behind the rider and road.
     const woodland=stageId==='forest';
     const dunes=stageId==='desert';
     const tint=woodland?'#d3f2ec':dunes?'#ffdb96':stageId==='tehran'?'#ff944f':'#c6efff';
-    const haze=ctx.createLinearGradient(0,height*.16,0,height*.74);
-    haze.addColorStop(0,tint+'00');
-    haze.addColorStop(.72,tint+(woodland?'63':dunes?'4c':'30'));
-    haze.addColorStop(1,tint+'00');
-    ctx.fillStyle=haze;
+    if (!hazeGradCache || hazeGradCache.stageId !== stageId || Math.abs(hazeGradCache.height - height) > 1) {
+      const haze=ctx.createLinearGradient(0,height*.16,0,height*.74);
+      haze.addColorStop(0,tint+'00');
+      haze.addColorStop(.72,tint+(woodland?'63':dunes?'4c':'30'));
+      haze.addColorStop(1,tint+'00');
+      hazeGradCache = { stageId, height, grad: haze };
+    }
+    ctx.fillStyle=hazeGradCache.grad;
     ctx.fillRect(0,0,width,height*.75);
     if(woodland||dunes){
-      const span=width*1.8;
-      ctx.save();
-      ctx.scale(1,woodland?.16:.056);
-      for(let i=0;i<6;i++){
-        const dx=(i*.347*span+timeSec*height*(dunes?.095:.023)-shift*2.4);
-        const x=((dx%span+span)%span)-width*.4;
-        const y=height*(.35+(i*13%24)*.01)/(woodland?.16:.056);
-        const r=width*(.27+.05*(i%3));
-        const mist=ctx.createRadialGradient(x,y,0,x,y,r);
-        mist.addColorStop(0,tint+'47');mist.addColorStop(1,tint+'00');
-        ctx.fillStyle=mist;ctx.fillRect(x-r,y-r,r*2,r*2);
+      const mistSprite=getMistSprite(tint);
+      if(mistSprite){
+        const span=width*1.8;
+        const yScale=woodland?.16:.056;
+        for(let i=0;i<6;i++){
+          const dx=(i*.347*span+timeSec*height*(dunes?.095:.023)-shift*2.4);
+          const x=((dx%span+span)%span)-width*.4;
+          const y=height*(.35+(i*13%24)*.01);
+          const r=width*(.27+.05*(i%3));
+          const ry=r*yScale;
+          ctx.drawImage(mistSprite,x-r,y-ry,r*2,ry*2);
+        }
       }
-      ctx.restore();
     }
     return;
   }
@@ -1625,7 +1669,7 @@ export function renderMotorcycleScene(
 
   // Crisp bilinear bitmap filtering with lower Android GPU stall than 'high' bicubic resampling
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'medium';
+  ctx.imageSmoothingQuality = 'high';
 
   const anchorScreenX = width * (camera.anchorXFrac ?? 0.34) + camera.shakeX;
   const anchorScreenY = height * (camera.anchorYFrac ?? 0.56) + camera.shakeY;
@@ -1749,9 +1793,11 @@ export function renderMotorcycleScene(
     }
     for(const rival of field){
       const pos=rival.snap.chassisPos;
-      if(pos.x<viewLeft||pos.x>viewRight)continue;
+      if(pos.x<viewLeft-2.5||pos.x>viewRight+2.5)continue;
       ctx.save();ctx.translate(0,.017*rival.lane);
-      drawMachine(ctx,rival.snap,rival.id,sprites,timeSec,0,rival.paint);
+      if (!drawRaceBike(ctx, rival)) {
+        drawMachine(ctx,rival.snap,rival.id,sprites,timeSec,0,rival.paint);
+      }
       ctx.translate(pos.x, pos.y+1.42+rival.lane*.18);ctx.scale(1/camera.zoom,-1/camera.zoom);
       ctx.fillStyle='#171522e8';ctx.beginPath();ctx.roundRect(-26,-12,52,22,9);ctx.fill();
       ctx.fillStyle=rival.paint;ctx.font='900 13px Vazirmatn Variable, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(rival.name,0,0);
@@ -2010,4 +2056,83 @@ function drawCompetitor(ctx:CanvasRenderingContext2D,s:RenderSnapshot,color:stri
   ctx.fillStyle='#161828';ctx.fillRect(.115,-.106,.118,.035);
   ctx.fillStyle=color;ctx.beginPath();ctx.arc(-.055,.035,.045,0,Math.PI*2);ctx.fill();ctx.stroke();
   ctx.restore();
+}
+
+// The axle positions are measured in the transparent 550px source frames.
+const liveries = {
+  cross125: { frame: 0, rearX: 81, frontX: 466, axleY: 378, fork: '#ccd4df', restWheelbase: 1.56 },
+  desert_beast: { frame: 2, rearX: 90, frontX: 449, axleY: 390, fork: '#ffbe43', restWheelbase: 1.56 },
+  suzuki1000: { frame: 1, rearX: 87, frontX: 462, axleY: 410, fork: '#ecae35', restWheelbase: 1.56 },
+};
+const raceArt = new Map<number, (HTMLImageElement | ImageBitmap)[]>();
+export function prepareRaceArt() {
+  if (raceArt.size || typeof Image === 'undefined') return;
+  for (const {frame} of Object.values(liveries)) {
+    const layers: (HTMLImageElement | ImageBitmap)[] = ['body', 'wheel'].map((layer, idx) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = `/assets/baked/moto/rival${frame}_${layer}.webp`;
+      void img.decode().then(async () => {
+        if (typeof createImageBitmap === 'function') {
+          try {
+            const bmp = await createImageBitmap(img);
+            const cur = raceArt.get(frame);
+            if (cur) cur[idx] = bmp;
+          } catch {
+            // Keep decoded HTMLImageElement as fallback
+          }
+        }
+      }).catch(() => {});
+      return img;
+    });
+    raceArt.set(frame, layers);
+  }
+}
+
+function isRaceLayerReady(src: HTMLImageElement | ImageBitmap): boolean {
+  if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap) {
+    return src.width > 0 && src.height > 0;
+  }
+  return src instanceof HTMLImageElement && src.complete && src.naturalWidth > 0;
+}
+
+function drawRaceBike(ctx: CanvasRenderingContext2D, rival: RacePose) {
+  const s = rival.snap;
+  const style = liveries[rival.id];
+  const layers = raceArt.get(style.frame);
+  if (!layers || layers.some(img => !isRaceLayerReady(img))) return false;
+  const [body, wheel] = layers;
+  const rear = s.rearWheelPos, front = s.frontWheelPos;
+  const radius = BIKE_RENDER_METRICS[rival.id].wheelVisualRadius;
+  drawCustomSpinningWheel(ctx,wheel,200,195,rear,s.rearWheelAngle,radius);
+  drawCustomSpinningWheel(ctx,wheel,200,195,front,s.frontWheelAngle,radius);
+
+  const dx = front.x - rear.x, dy = front.y - rear.y;
+  const nativeSpan = style.frontX - style.rearX;
+  const rawDist = Math.hypot(dx, dy);
+  // Clamp wheelbase scale around rest geometry so landing compression doesn't squash/stretch the rider.
+  const clampedDist = Math.max(style.restWheelbase * 0.92, Math.min(style.restWheelbase * 1.08, rawDist));
+  const unit = clampedDist / nativeSpan;
+  ctx.save();
+  ctx.translate(rear.x, rear.y);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.scale(unit, -unit);
+  ctx.translate(-style.rearX, -style.axleY);
+  ctx.drawImage(body, 0, 0);
+  const link = (x:number, ax:number, ay:number, color:string) => {
+    ctx.beginPath();
+    ctx.moveTo(x,style.axleY);
+    ctx.lineTo(x+ax,style.axleY+ay);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 19;
+    ctx.strokeStyle = '#13121e';ctx.stroke();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = color;ctx.stroke();
+    ctx.beginPath();ctx.arc(x,style.axleY,5,0,Math.PI*2);
+    ctx.fillStyle = '#191721';ctx.fill();
+  };
+  link(style.rearX,102,style.frame===0?12:-16,'#858596');
+  link(style.frontX,-41,-86,style.fork);
+  ctx.restore();
+  return true;
 }
