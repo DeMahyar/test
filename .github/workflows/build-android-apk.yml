@@ -19,10 +19,14 @@ on:
           - release
           - both
       version_name:
-        description: 'Optional override for versionName (e.g. 1.0.0)'
+        description: 'Optional override for versionName (e.g. 1.0.17)'
         required: false
         default: ''
         type: string
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -46,6 +50,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Configure Android SDK & accept licenses
         run: |

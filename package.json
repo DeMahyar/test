@@ -1,12 +1,16 @@
 {
-  "name": "react-vite-tailwind",
+  "name": "jamshid-motori",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "tsc --noEmit",
+    "android:prepare": "npm run build && (test -d android || npx cap add android) && node scripts/configure-android.mjs && npx cap sync android && node scripts/configure-android.mjs --prune-only",
+    "android:sync": "npm run build && node scripts/configure-android.mjs && npx cap sync android && node scripts/configure-android.mjs --prune-only",
+    "android:apk": "npm run android:prepare && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
